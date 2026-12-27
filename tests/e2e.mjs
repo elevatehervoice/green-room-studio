@@ -253,7 +253,7 @@ try {
   ok((await pg.textContent('.grp >> nth=0')).includes('At Last'), 'tap a song to move it');
   await nav('guide'); await shot('13-guide');
   await nav('today'); await shot('14-today');
-  ok((await pg.textContent('#v-today')).includes('Breathing before') && await pg.locator('.badges > div:not(.off)').count() === 2 && (await pg.textContent('.card >> nth=1')).includes('1 day streak'), 'Today shows focus, streak and milestones');
+  ok((await pg.textContent('#v-today')).includes('Breathing before') && await pg.locator('.badges > div:not(.off)').count() === 2 && (await pg.textContent('.mirror')).includes('1 day streak') && await pg.locator('.mirror .bulbs .y').count() === 1, 'Today shows focus, streak and milestones');
   await pg.locator('.badges').scrollIntoViewIfNeeded(); await shot('15-today-end');
   await pg.setViewportSize({ width: 320, height: 568 });
   for (const t of ['today', 'studio', 'playlist', 'journal', 'songs', 'guide']) { await nav(t); const w = await pg.evaluate(() => { const v = document.querySelector('.view.on'); return v.scrollWidth - v.clientWidth; }); if (w > 0) ok(false, `${t} overflows a small phone by ${w}px`); }

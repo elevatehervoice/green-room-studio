@@ -83,29 +83,34 @@ function sorry(e, fallback) {
 /* ---------- today ---------- */
 function renderToday() {
   const days = S.takes.map(t => t.day), n = streak(days), done = takesOn(dayKey());
-  const note = todaysNote('day');
+  const note = todaysNote('day'), next = LABELS.find(l => !done.some(t => t.label === l));
   const miles = [['1', 'First take', S.takes.length > 0], ['7', '7-day streak', longestStreak(days) >= 7],
     ['25', '25 takes', S.takes.length >= 25], ['SC', 'Showcase ready', S.songs.some(s => s.g === 0)]];
   $('v-today').innerHTML = `
-<div class="top"><span class="brand">The Green Room Frequency</span><button class="link" data-act="settings">Settings</button></div>
+<div class="stagelight"><div class="top"><span class="brand">The Green Room Frequency</span><button class="link" data-act="settings">Settings</button></div>
+<div class="mirror">${bulbs(n)}
 <h2>${S.settings.name ? 'hey ' + esc(S.settings.name) : 'hey there'}</h2>
+<p class="streakline"><b>${n} day streak</b> ${n && !done.length ? 'Record a take today to keep it going.' : done.length ? "You've got today covered." : 'Record one take a day to start a streak.'}</p>
+<div class="onglass" id="focusCard">${focusCard()}</div></div></div>
 ${installCard()}
-<div class="card"><h3>${n} day streak</h3><div class="streak" aria-hidden="true">${Array.from({ length: 7 }, (_, i) => `<i class="${i < n ? 'y' : ''}"></i>`).join('')}</div>
-<p class="note">${n && !done.length ? 'Record a take today to keep it going.' : done.length ? "You've got today covered." : 'Record one take a day to start a streak.'}</p></div>
-<div class="card" id="focusCard">${focusCard()}</div>
-<div class="card"><h3>Today's takes</h3>${LABELS.map(l => {
+<section class="block"><h3>Today's takes</h3>${LABELS.map(l => {
     const t = done.find(x => x.label === l);
     return `<div class="row"><span class="dot${t ? ' y' : ''}"></span><div class="grow"><b>${l}</b><div class="small">${t ? 'Recorded ' + clockTime(t.at) : 'Not yet'}</div></div>
-${t ? `<button class="btn quiet s" data-act="listen" data-id="${t.id}" aria-label="Listen to ${l}">Listen</button>` : `<button class="btn s" data-act="recordLabel" data-label="${l}" aria-label="Record ${l}">Record</button>`}</div>`;
-  }).join('')}</div>
-<div class="card"><h3>Practice journal</h3>
-<div class="row"><span class="dot${note ? ' y' : ''}"></span><div class="grow"><b>Today's note</b><div class="small">${note ? 'Done' : '2 minutes after you practice'}</div></div><button class="btn ${note ? 'quiet ' : ''}s" data-act="journal" data-mode="day">${note ? 'View' : 'Write'}</button></div></div>
-<div class="card"><h3>Milestones</h3><div class="badges">${miles.map(m => `<div class="${m[2] ? '' : 'off'}"><b aria-hidden="true">${m[2] ? '&#10003;' : m[0]}</b>${m[1]}<span class="vh">${m[2] ? ', done' : ', not yet'}</span></div>`).join('')}</div></div>`;
+${t ? `<button class="btn quiet s" data-act="listen" data-id="${t.id}" aria-label="Listen to ${l}">Listen</button>` : `<button class="btn s${l === next ? '' : ' quiet'}" data-act="recordLabel" data-label="${l}" aria-label="Record ${l}">Record</button>`}</div>`;
+  }).join('')}</section>
+<section class="block"><h3>Practice journal</h3>
+<div class="row"><span class="dot${note ? ' y' : ''}"></span><div class="grow"><b>Today's note</b><div class="small">${note ? 'Done' : '2 minutes after you practice'}</div></div><button class="btn ${note ? 'quiet ' : ''}s" data-act="journal" data-mode="day">${note ? 'View' : 'Write'}</button></div></section>
+<section class="block"><h3>Milestones</h3><div class="badges">${miles.map(m => `<div class="${m[2] ? '' : 'off'}"><b aria-hidden="true">${m[2] ? '&#10003;' : m[0]}</b>${m[1]}<span class="vh">${m[2] ? ', done' : ', not yet'}</span></div>`).join('')}</div></section>`;
+  lit = n;
 }
+// The streak is the row of bulbs over a dressing-room mirror. They switch on
+// one after another when the app opens, and again when the streak grows.
+let lit = -1;
+const bulbs = n => `<div class="bulbs${n > lit ? ' on' : ''}" aria-hidden="true">${Array.from({ length: 7 }, (_, i) => `<i class="${i < n ? 'y' : ''}" style="--i:${i}"></i>`).join('')}</div>`;
 function focusCard(edit = false) {
   const f = focusNow();
   return `<h3>This week's focus</h3>` + (f && !edit
-    ? `<div class="row"><b class="grow">${esc(f)}</b><button class="btn quiet s" data-act="editFocus" aria-label="Change this week's focus">Change</button></div>`
+    ? `<div class="row"><b class="grow say">${esc(f)}</b><button class="btn quiet s" data-act="editFocus" aria-label="Change this week's focus">Change</button></div>`
     : `<textarea id="focusText" maxlength="200" rows="2" aria-label="This week's focus" placeholder="One thing to work on this week">${esc(f)}</textarea><button class="btn s" data-act="saveFocus" style="margin-top:10px">Save focus</button>`);
 }
 const IOS_STEPS = '<ol><li>Open this page in Safari.</li><li>Tap the Share button (the square with an arrow).</li><li>Tap <b>Add to Home Screen</b>, then Add.</li><li>Open Green Room from your home screen.</li></ol>';
@@ -188,6 +193,7 @@ function renderTransport() {
   $('trimInfo').textContent = range().cut ? `Using ${fmt(range().a)} to ${fmt(range().b)} of the song` : 'Tap a track to pick your spot';
   if ($('trimPlay')) $('trimPlay').textContent = au.isPlaying() ? 'Stop' : 'Play this part';
   $('saveTake').disabled = busy();
+  $('saveTake').classList.toggle('quiet', !au.mixRange(sess()));     // gold once there's something to save
   $('seek').disabled = busy();
   showUpdate();
 }
@@ -479,9 +485,9 @@ const coverHtml = v => `<div class="cover" style="background:${sh.coverCss(v.c)}
 function renderPlaylist() {
   const v = vol(), n = volTakes(v.id).length;
   $('v-playlist').innerHTML = `
-<div class="top"><span class="brand">Progress Playlist</span><span class="small">Private to you</span></div>
+<div class="wash" style="--cv:${sh.COVERS[v.c][0]}"><div class="top"><span class="brand">Progress Playlist</span><span class="small">Private to you</span></div>
 ${S.volumes.length > 1 ? `<div class="chips">${S.volumes.map(x => `<button class="chip${x.id === v.id ? ' on' : ''}" data-act="vol" data-id="${x.id}" aria-pressed="${x.id === v.id}">${esc(x.title)}</button>`).join('')}</div>` : ''}
-<div class="pl-head">${coverHtml(v)}<div><h2 style="margin:0;font-size:22px">${esc(v.title)}</h2><span class="small">${n} take${n === 1 ? '' : 's'}</span><button class="btn quiet s" data-act="cover">Design cover</button></div></div>
+<div class="pl-head">${coverHtml(v)}<div><h2>${esc(v.title)}</h2><span class="small">${n} take${n === 1 ? '' : 's'}</span><button class="btn quiet s" data-act="cover">Design cover</button></div></div></div>
 <p class="note">Don't delete your takes. You'll want to hear how far you came.</p>
 <div id="plist"></div>
 <div class="share"><button class="btn quiet" data-act="shareAll" data-to="phone">Save to phone</button><button class="btn quiet" data-act="shareAll" data-to="drive">Save to Drive</button><button class="btn" data-act="shareAll" data-to="tg">Share to Telegram</button></div>
@@ -609,7 +615,7 @@ async function doSaveNote() {
 function renderSongs() {
   const typed = $('newSong')?.value || '';
   $('v-songs').innerHTML = `<div class="top"><span class="brand">My songs</span><span class="small">Tap a song to move it</span></div><h2>Song list</h2>
-${GROUPS.map((h, g) => `<div class="grp"><h3>${h}</h3>${S.songs.filter(s => s.g === g).map(s => `<button class="song" data-act="song" data-id="${s.id}"><span class="grow">${esc(s.name)}</span>${svg(ICO.move)}</button>`).join('') || '<p class="note">Nothing here yet</p>'}</div>`).join('')}
+${GROUPS.map((h, g) => `<div class="grp g${g}"><h3>${h}</h3>${S.songs.filter(s => s.g === g).map(s => `<button class="song" data-act="song" data-id="${s.id}"><span class="grow">${esc(s.name)}</span>${svg(ICO.move)}</button>`).join('') || '<p class="note">Nothing here yet</p>'}</div>`).join('')}
 <form class="addsong" id="addSong"><input type="text" id="newSong" maxlength="80" placeholder="Add a song" aria-label="Song name" autocomplete="off" enterkeyhint="done" value="${esc(typed)}"><button class="btn" type="submit">Add</button></form>`;
 }
 function renderGuide() {
@@ -634,7 +640,7 @@ function go(t) {
 const askPersist = () => navigator.storage?.persist?.().catch(() => {});
 
 function welcome() {
-  sheet(`<h3>Welcome to the Green Room</h3>
+  sheet(`${bulbs(7)}<h3>Welcome to the Green Room</h3>
 ${isIOS && !installed() ? `<p><b>First, put this on your home screen.</b> The home screen app keeps its own takes, so start there.</p>${IOS_STEPS}<p class="small">If you opened this link inside Telegram, open it in Safari first.</p>` : ''}
 <label class="small" for="myName">What should we call you?</label><input type="text" id="myName" maxlength="24" autocomplete="given-name" value="${esc(S.settings.name)}" style="margin:4px 0 14px">
 <ul><li><b>Your takes and notes live on this phone.</b> Nobody sees them unless you share them.</li>
@@ -782,8 +788,10 @@ const A = {
     if (busy() || typing()) return;
     await flushDrafts();
     reloading = true;
-    const w = swReg?.waiting;
-    if (w) w.postMessage('update'); else location.reload();
+    const w = (await navigator.serviceWorker.getRegistration())?.waiting;
+    if (!w) { location.reload(); return; }
+    w.postMessage('update');
+    setTimeout(() => location.reload(), 3000);      // in case the phone never says it switched
   },
 };
 const DURING_REC = new Set(['rec', 'cancelCount']);
@@ -841,7 +849,7 @@ document.addEventListener('visibilitychange', () => {
     else studioPause();
     return;
   }
-  swReg?.update().catch(() => {});
+  lookForUpdate();
   if (day !== dayKey()) { day = dayKey(); if ((tab === 'today' && !typing()) || tab === 'playlist') VIEWS[tab](); }
 });
 addEventListener('pagehide', flushDrafts);
@@ -849,18 +857,38 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent 
 
 let swReg = null, reloading = false;
 const typing = () => /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName) && document.activeElement.type !== 'range';
-function showUpdate() { $('update').hidden = !(swReg?.waiting && navigator.serviceWorker.controller) || busy() || typing(); }
+let updateReady = false;
+function showUpdate() { $('update').hidden = !updateReady || busy() || typing(); }
+// Ask for a new version, then keep looking for a while. iPhones don't reliably
+// announce that one has arrived, so the app can't just wait to be told.
+let looking = 0;
+async function lookForUpdate() {
+  if (!swReg) return;
+  const my = ++looking;
+  swReg.update().catch(() => {});        // offline is fine
+  for (let i = 0; i < 40 && my === looking && !updateReady; i++) {
+    const r = await navigator.serviceWorker.getRegistration().catch(() => null);
+    if (r?.waiting && navigator.serviceWorker.controller) updateReady = true;
+    else await new Promise(ok => setTimeout(ok, 1500));
+  }
+  showUpdate();
+}
+addEventListener('pageshow', e => { if (e.persisted) lookForUpdate(); });
 document.addEventListener('focusin', () => { if (typing()) $('update').hidden = true; });
 // Wait a moment, so the notice can't push a button out from under a thumb.
 document.addEventListener('focusout', () => setTimeout(showUpdate, 800));
 async function startWorker() {
   if (!('serviceWorker' in navigator)) return;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloading) location.reload(); });
+  let had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (reloading) location.reload();
+    else if (had) { updateReady = true; showUpdate(); }   // switched underneath us: this screen is the old version
+    had = true;
+  });
   try {
     swReg = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' });
-    showUpdate();
-    swReg.addEventListener('updatefound', () => { swReg.installing?.addEventListener('statechange', showUpdate); });
-    setInterval(() => swReg.update().catch(() => {}), 60 * 60 * 1000);
+    lookForUpdate();
+    setInterval(() => { if (!document.hidden) lookForUpdate(); }, 15 * 60 * 1000);
   } catch (e) { console.error(e); }
 }
 

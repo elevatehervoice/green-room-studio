@@ -12,6 +12,9 @@ export async function coverJpeg(vol) {
   const g = cv.getContext('2d'), gr = g.createLinearGradient(180, 0, 820, N);
   gr.addColorStop(0, COVERS[vol.c][0]); gr.addColorStop(1, COVERS[vol.c][1]);
   g.fillStyle = gr; g.fillRect(0, 0, N, N);
+  // the grooves of a record, same as .cover::before
+  g.strokeStyle = '#ffffff2e'; g.lineWidth = 9;
+  for (let k = 1; k <= 10; k++) { g.beginPath(); g.arc(920, 950, k * 55 - 4, 0, 7); g.stroke(); }
   g.fillStyle = '#fff';
   g.font = '700 52px Sora, sans-serif';
   g.fillText('Progress Playlist', 80, 130);

@@ -22,13 +22,14 @@
 </head>
 <body>
 <div id="app">
-<button class="update" id="update" data-act="update" hidden>New version, tap to refresh</button>
 <main class="view on" id="v-today" tabindex="-1"></main>
 <main class="view" id="v-studio" tabindex="-1"></main>
 <main class="view" id="v-playlist" tabindex="-1"></main>
 <main class="view" id="v-journal" tabindex="-1"></main>
 <main class="view" id="v-songs" tabindex="-1"></main>
 <main class="view" id="v-guide" tabindex="-1"></main>
+<!-- Down here, not at the top: iPhones draw the clock and camera cutout over the top of the app. -->
+<button class="update" id="update" data-act="update" hidden>New version, tap to refresh</button>
 <nav id="nav" aria-label="Main">
 <button data-act="go" data-tab="today"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 8h-3v9h-5v-6h-2v6H6v-9H3z"/></svg>Today</button>
 <button data-act="go" data-tab="studio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V22h2v-3.1a7 7 0 0 0 6-6.9z"/></svg>Studio</button>
