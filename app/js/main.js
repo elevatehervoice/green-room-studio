@@ -3,9 +3,10 @@ import { GUIDE } from './guide.js';
 import * as db from './db.js';
 import * as au from './audio.js';
 import * as sh from './share.js';
+import { twinkles, burst, shower, NOTES } from './sparkle.js';
 import {
   S, LABELS, DAYQ, SATQ, FEEL, GROUPS, uid, load, saveSettings, saveDrafts, saveSession, dayKey, dayName, addDays,
-  saveFocus, streak, longestStreak, takesOn, nextLabel, curVol, volTakes, addTake, startVolume, focusNow, todaysNote, saveNote,
+  saveFocus, streak, longestStreak, takesOn, nextLabel, curVol, volTakes, addTake, renameTake, startVolume, focusNow, todaysNote, saveNote,
   putSong, removeSong, sweepAudio, layClip, cutClips,
 } from './store.js';
 
@@ -18,6 +19,7 @@ const ICO = {
   play: '<path d="M7 4v16l13-8z"/>', pause: '<path d="M6 4h4v16H6zm8 0h4v16h-4z"/>', dot: '<circle cx="12" cy="12" r="8"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>', back: '<path d="M6 5h2v14H6zM20 5v14L9 12z"/>',
   loop: '<path d="M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2z"/>',
+  edit: '<path d="M4 16.5V20h3.5L18 9.5 14.5 6zM20.7 6.8a1 1 0 0 0 0-1.4l-2.1-2.1a1 1 0 0 0-1.4 0L15.6 4.9l3.500 3.500z"/>',
   share: '<path d="M12 2l5 5h-4v9h-2V7H7zM5 12H3v8a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-8h-2v8H5z"/>',
   move: '<path d="M8 3l5 5H9v7H7V8H3zm8 18l-5-5h4V9h2v7h4z"/>',
 };
@@ -88,14 +90,16 @@ function renderToday() {
     ['25', '25 takes', S.takes.length >= 25], ['SC', 'Showcase ready', S.songs.some(s => s.g === 0)]];
   $('v-today').innerHTML = `
 <div class="stagelight"><div class="top"><span class="brand">The Green Room Frequency</span><button class="link" data-act="settings">Settings</button></div>
-<div class="mirror">${bulbs(n)}
+<div class="mirror">${bulbs(n)}<div class="fairy l" aria-hidden="true">${'<i></i>'.repeat(6)}</div><div class="fairy r" aria-hidden="true">${'<i></i>'.repeat(6)}</div>
+<div class="glass" aria-hidden="true"></div>${twinkles()}
 <h2>${S.settings.name ? 'hey ' + esc(S.settings.name) : 'hey there'}</h2>
 <p class="streakline"><b>${n} day streak</b> ${n && !done.length ? 'Record a take today to keep it going.' : done.length ? "You've got today covered." : 'Record one take a day to start a streak.'}</p>
+<p class="lipstick"><span id="lip">${NOTES[lip % NOTES.length]}</span><svg viewBox="0 0 40 34" aria-hidden="true"><path d="M20 31C6 21 2 14 5 8c3-6 12-5 15 2 4-8 14-8 15-1 1 7-6 14-16 21"/></svg></p>
 <div class="onglass" id="focusCard">${focusCard()}</div></div></div>
 ${installCard()}
 <section class="block"><h3>Today's takes</h3>${LABELS.map(l => {
     const t = done.find(x => x.label === l);
-    return `<div class="row"><span class="dot${t ? ' y' : ''}"></span><div class="grow"><b>${l}</b><div class="small">${t ? 'Recorded ' + clockTime(t.at) : 'Not yet'}</div></div>
+    return `<div class="row"><span class="dot${t ? ' y' : ''}"></span><div class="grow"><b>${l}</b><div class="small">${t ? (t.name ? esc(t.name) + ', ' : 'Recorded ') + clockTime(t.at) : 'Not yet'}</div></div>
 ${t ? `<button class="btn quiet s" data-act="listen" data-id="${t.id}" aria-label="Listen to ${l}">Listen</button>` : `<button class="btn s${l === next ? '' : ' quiet'}" data-act="recordLabel" data-label="${l}" aria-label="Record ${l}">Record</button>`}</div>`;
   }).join('')}</section>
 <section class="block"><h3>Practice journal</h3>
@@ -106,6 +110,7 @@ ${t ? `<button class="btn quiet s" data-act="listen" data-id="${t.id}" aria-labe
 // The streak is the row of bulbs over a dressing-room mirror. They switch on
 // one after another when the app opens, and again when the streak grows.
 let lit = -1;
+let lip = Math.floor(Date.now() / 864e5);
 const bulbs = n => `<div class="bulbs${n > lit ? ' on' : ''}" aria-hidden="true">${Array.from({ length: 7 }, (_, i) => `<i class="${i < n ? 'y' : ''}" style="--i:${i}"></i>`).join('')}</div>`;
 function focusCard(edit = false) {
   const f = focusNow();
@@ -155,6 +160,12 @@ function bars(t, lo = range().a, hi = range().b) {
   }
   return out.map(v => `<span style="height:${Math.round(v * 0.9)}%"></span>`).join('');
 }
+// A name for the take: what they typed last time for this track, or the file
+// name without the "(Karaoke Version)" kind of extras.
+const takeName = () => sess().takeName ?? kt().file.replace(/\.[a-z0-9]+$/i, '').replace(/_+/g, ' ')
+  .replace(/[([<{][^)\]>}]*(karaoke|instrumental|lyric|official|backing)[^)\]>}]*[)\]>}]/gi, '')
+  .replace(/[\s-]*\b(karaoke|instrumental)( (version|track))?\s*$/i, '').replace(/\s+/g, ' ').trim().slice(0, 60);
+const nameField = v => `<label class="small" for="takeName">Song name</label><input type="text" id="takeName" maxlength="60" autocomplete="off" enterkeyhint="done" placeholder="What are you singing?" value="${esc(v)}" style="margin:4px 0 16px">`;
 const songTitle = () => kt().file.replace(/\.[a-z0-9]+$/i, '') || 'My song';
 function renderTracks() {
   $('tracks').innerHTML = sess().tracks.map(t => {
@@ -313,7 +324,7 @@ async function useKaraoke(file, clear) {
   try {
     const clip = await au.loadKaraoke(file, 'st-' + uid());
     Object.assign(kt(), { file: file.name, clips: [clip] });
-    delete sess().trim;
+    delete sess().trim; delete sess().takeName;
     if (clear) sess().tracks.forEach(t => { if (t.kind === 'v') { t.clips = []; delete t.undo; t.nudge = 0; } });
     await saveSession();
     sweepAudio().catch(() => {});
@@ -418,22 +429,24 @@ function saveTakeSheet() {
   const cover = au.mixRange(sess());
   if (!cover) { toast("There's no vocal in the part you trimmed to. Record there, or change the trim."); return; }
   const lab = wantLabel || nextLabel(), done = takesOn(dayKey()).map(t => t.label);
-  sheet(`<h3>Save this take</h3><p>Which one is it today?</p><div class="chips" role="group">${LABELS.map(l => `<button class="chip${l === lab ? ' on' : ''}" data-act="label" data-label="${l}" aria-pressed="${l === lab}">${l}</button>`).join('')}</div>
+  sheet(`<h3>Save this take</h3>${nameField(takeName())}<p class="small" style="margin-bottom:6px">Which one is it today?</p><div class="chips" role="group">${LABELS.map(l => `<button class="chip${l === lab ? ' on' : ''}" data-act="label" data-label="${l}" aria-pressed="${l === lab}">${l}</button>`).join('')}</div>
 <p class="small" id="labNote">${labelNote(lab, done)}</p><p class="small">It will be ${fmt(cover.to - cover.from)} long. Extra music at the start or end? Trim it off first.</p>
 <div class="stack"><button class="btn" data-act="doSave">Save take</button><button class="btn quiet" data-act="trim">Trim first</button><button class="btn quiet" data-act="close">Not yet</button></div>`);
 }
 const labelNote = (l, done) => (done.includes(l) ? `You already have one of these today. This adds another and keeps both.` : 'It goes in your Progress Playlist with your effects mixed in.');
 async function doSave() {
-  const label = $('sheet').querySelector('.chip.on').dataset.label;
+  const label = $('sheet').querySelector('.chip.on').dataset.label, name = $('takeName').value.trim();
+  if (name !== takeName()) { sess().takeName = name; saveSession().catch(() => {}); }
   mode = 'working'; renderTransport();
   sheet('<h3>Mixing your take...</h3><p>Keep the app open for a moment.</p><div class="bar"><i id="prog"></i></div>', true);
   awake(true);
   try {
     const mix = await au.mixdown(sess(), p => { const e = $('prog'); if (e) e.style.width = Math.round(p * 100) + '%'; });
-    await addTake({ ...mix, label });
+    await addTake({ ...mix, label, name });
     wantLabel = null;
     mode = 'idle'; closeSheet(); viewVol = null; go('playlist');
-    toast(`Saved to your Progress Playlist as ${label}.`);
+    toast(`Saved ${name ? name + ' ' : ''}to your Progress Playlist as ${label}.`);
+    shower(LABELS.every(l => takesOn(dayKey()).some(t => t.label === l)) ? 80 : 44);     // all three done gets extra
     askPersist();
   } catch (e) { mode = 'idle'; closeSheet(); renderTransport(); sorry(e, "That take didn't save. Your recording is still in the Studio, so try again."); }
   awake(false); showUpdate();
@@ -475,7 +488,7 @@ function renderTakes() {
   const list = volTakes(vol().id), days = [...new Set(list.map(t => t.day))];
   $('plist').innerHTML = days.map(d => `<div class="day">${dayName(d)}</div>` + list.filter(t => t.day === d).map(t => `
 <div class="take" data-take="${t.id}"><div><button class="pb" data-act="playTake" data-id="${t.id}" data-on="false" aria-label="Play ${t.label}">${svg(ICO.play)}</button>
-<div class="grow"><span class="tag t${LABELS.indexOf(t.label)}">${t.label}</span><div class="small">${clockTime(t.at)}</div></div><span class="small len">${fmt(t.dur)}</span>
+<button class="grow named" data-act="rename" data-id="${t.id}" aria-label="Rename ${esc(t.name || t.label)}"><span class="ttl${t.name ? '' : ' none'}">${esc(t.name || '') || 'Add song name'}${svg(ICO.edit)}</span><span class="small"><span class="tag t${LABELS.indexOf(t.label)}">${t.label}</span> ${clockTime(t.at)}</span></button><span class="small len">${fmt(t.dur)}</span>
 <button class="pb bare" data-act="shareTake" data-id="${t.id}" aria-label="Save or share this take">${svg(ICO.share)}</button></div>
 ${now?.id === t.id ? `<input type="range" data-scrub min="0" max="${t.dur}" step="0.1" value="0" aria-label="Position in take">` : ''}</div>`).join('')).join('')
     || '<p class="card">No takes yet. Record one in the Studio and it lands here.</p>';
@@ -522,7 +535,7 @@ function shareSheet(to, takeId) {
 function drawShare() {
   const s = share, one = Object.keys(s.sets).length === 1 && s.set === 'This take';
   const h = `<h3>${s.to ? DEST[s.to][0] : 'Save or share this take'}</h3>
-${one ? `<p>${esc(s.sets[s.set][0].label)}, ${dayName(s.sets[s.set][0].day)}</p>` : `<div class="chips">${Object.keys(s.sets).map(k => `<button class="chip${k === s.set ? ' on' : ''}" data-act="shareSet" data-k="${esc(k)}" aria-pressed="${k === s.set}">${esc(k)} (${s.sets[k].length})</button>`).join('')}</div>`}
+${one ? `<p>${s.sets[s.set][0].name ? `<b>${esc(s.sets[s.set][0].name)}</b><br>` : ''}${esc(s.sets[s.set][0].label)}, ${dayName(s.sets[s.set][0].day)}</p>` : `<div class="chips">${Object.keys(s.sets).map(k => `<button class="chip${k === s.set ? ' on' : ''}" data-act="shareSet" data-k="${esc(k)}" aria-pressed="${k === s.set}">${esc(k)} (${s.sets[k].length})</button>`).join('')}</div>`}
 ${s.to ? `<p class="small">${DEST[s.to][1]}</p>` : ''}
 <div class="stack">${s.to ? `<button class="btn" id="shareGo" data-act="shareGo" data-to="${s.to}" disabled>Getting it ready...</button>`
     : Object.keys(DEST).map(k => `<button class="btn${k === 'tg' ? '' : ' quiet'}" data-act="shareGo" data-to="${k}" disabled>${DEST[k][0]}</button>`).join('')}
@@ -681,7 +694,7 @@ const A = {
   async saveFocus() {
     const v = $('focusText').value.trim();
     if (!v && !focusNow()) { toast('Write your focus first.'); return; }
-    try { await saveFocus(v); $('focusCard').innerHTML = focusCard(); toast(v ? 'Focus set for the week.' : 'Focus cleared.'); } catch (e) { sorry(e, "That didn't save. Try again."); }
+    try { await saveFocus(v); $('focusCard').innerHTML = focusCard(); toast(v ? 'Focus set for the week.' : 'Focus cleared.'); if (v) { const r = $('focusCard').getBoundingClientRect(); burst(r.left + r.width / 2, r.top + r.height / 2, 18); } } catch (e) { sorry(e, "That didn't save. Try again."); }
   },
   // studio
   pick(d) {
@@ -753,6 +766,14 @@ const A = {
   async resetDelay() { S.settings.delay = null; closeSheet(); await saveSettings(); toast('Back to guessing.'); },
   // playlist
   playTake: d => playTake(d.id),
+  rename(d) {
+    const t = S.takes.find(x => x.id === d.id);
+    sheet(`<h3>Rename this take</h3><p class="small">${t.label}, ${dayName(t.day)} at ${clockTime(t.at)}</p>${nameField(t.name || '')}<div class="stack" style="margin-top:0"><button class="btn" data-act="doRename" data-id="${t.id}">Save name</button><button class="btn quiet" data-act="close">Cancel</button></div>`);
+  },
+  async doRename(d) {
+    const name = $('takeName').value.trim();
+    try { await renameTake(d.id, name); closeSheet(); renderTakes(); toast(name ? 'Renamed.' : 'Name removed.'); } catch (e) { sorry(e, "That name didn't save. Try again."); }
+  },
   vol(d) { viewVol = d.id; renderPlaylist(); },
   cover: coverSheet,
   swatch(d, el) { $('sheet').querySelectorAll('.sw button').forEach(b => { b.classList.toggle('on', b === el); b.setAttribute('aria-pressed', b === el); }); },
@@ -794,6 +815,14 @@ const A = {
     setTimeout(() => location.reload(), 3000);      // in case the phone never says it switched
   },
 };
+// Touch the mirror: sparkles, and a new note.
+document.addEventListener('click', e => {
+  if (!e.target.closest('.mirror') || e.target.closest('button,textarea')) return;
+  burst(e.clientX, e.clientY);
+  const p = $('lip').parentNode;
+  $('lip').textContent = NOTES[++lip % NOTES.length];
+  p.classList.remove('wrote'); void p.offsetWidth; p.classList.add('wrote');
+});
 const DURING_REC = new Set(['rec', 'cancelCount']);
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
@@ -801,6 +830,8 @@ document.addEventListener('click', e => {
   if (busy() && !DURING_REC.has(el.dataset.act)) { if (mode === 'rec') toast("You're recording. Tap the gold button to stop first."); return; }
   A[el.dataset.act](el.dataset, el);
 });
+// Done on the keyboard puts it away, so the buttons underneath can be reached.
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.closest('.sheet') && e.target.type === 'text') e.target.blur(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (!$('count').hidden) cancelRec = true; else if (!$('sheet').hidden && !sheetLocked) closeSheet(); } });
 document.addEventListener('input', e => {
   const t = e.target;
@@ -819,6 +850,8 @@ document.addEventListener('change', e => {
   if (t.dataset.fx) {
     saveSession().catch(() => {});
     if (t.dataset.fx === 'nudge') { renderTracks(); if (au.isPlaying()) { const p = au.position(); studioPlay(p); } }
+  } else if (t.id === 'takeName' && $('labNote')) {   // keep what they typed, even if they go trim first
+    sess().takeName = t.value.trim(); saveSession().catch(() => {});
   } else if (t.id === 'seek') { pos = range().a + +t.value; paintPos(); if (resume) studioPlay(pos); resume = false; } else if (t.id === 'focusText') {     // also saved when they tap away without pressing Save
     if (t.value.trim()) saveFocus(t.value.trim()).catch(err => sorry(err, "That didn't save. Try again."));
   } else if (t.dataset.scrub !== undefined) { player.currentTime = +t.value; delete t.dataset.drag; } else if (t.id === 'file') {

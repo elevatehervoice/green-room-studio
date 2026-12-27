@@ -42,15 +42,15 @@ export function id3(tags, jpeg) {
   return join(latin('ID3'), [3, 0, 0, n >>> 21 & 127, n >>> 14 & 127, n >>> 7 & 127, n & 127], body);
 }
 
-const safe = s => s.replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'Playlist';
+const safe = s => s.replace(/[^\p{L}\p{N} _'’-]+/gu, '').trim() || 'Playlist';
 export async function takeFile(take, jpeg) {
   const vol = S.volumes.find(v => v.id === take.volId), rec = await db.get('audio', take.audioId);
   if (!rec) throw new Error('missing audio');
   const day = keyDate(take.day).toLocaleDateString([], { month: 'short', day: 'numeric' }), d = new Date(take.at);
-  const tag = id3({ TIT2: `${take.label}, ${day}`, TPE1: S.settings.name, TALB: `Progress Playlist, ${vol.title}`, TYER: take.day.slice(0, 4) }, jpeg);
+  const tag = id3({ TIT2: `${take.name ? take.name + ', ' : ''}${take.label}, ${day}`, TPE1: S.settings.name, TALB: `Progress Playlist, ${vol.title}`, TYER: take.day.slice(0, 4) }, jpeg);
   const clock = String(d.getHours()).padStart(2, '0') + String(d.getMinutes()).padStart(2, '0');
   // Dated names sort in order in Files and Drive. The time keeps two of the same label apart.
-  return new File([tag, rec.data], `${safe(vol.title)} ${take.day} ${LABELS.indexOf(take.label) + 1} ${take.label} ${clock}.mp3`, { type: 'audio/mpeg' });
+  return new File([tag, rec.data], `${safe(vol.title)} ${take.day} ${LABELS.indexOf(take.label) + 1} ${take.label} ${take.name ? safe(take.name) + ' ' : ''}${clock}.mp3`, { type: 'audio/mpeg' });
 }
 
 /* ---------- zip (no compression; MP3s don't shrink) ---------- */

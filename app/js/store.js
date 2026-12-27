@@ -91,13 +91,18 @@ export const nextLabel = () => {
 export const curVol = () => S.volumes[S.volumes.length - 1];
 export const volTakes = id => S.takes.filter(t => t.volId === id);
 
-export async function addTake({ data, type, dur, label }) {
+export async function addTake({ data, type, dur, label, name }) {
   const id = uid(), now = new Date();
-  const take = { id, volId: curVol().id, day: dayKey(now), at: +now, label, dur, audioId: 'take-' + id, size: data.byteLength };
+  const take = { id, volId: curVol().id, day: dayKey(now), at: +now, label, name, dur, audioId: 'take-' + id, size: data.byteLength };
   // One transaction, so a take never shows up without its sound.
   await db.putMany({ takes: [take], audio: [{ id: take.audioId, type, data }] });
   S.takes.unshift(take);
   return take;
+}
+export async function renameTake(id, name) {
+  const t = S.takes.find(x => x.id === id);
+  await db.put('takes', { ...t, name });
+  t.name = name;
 }
 export async function startVolume() {
   const n = curVol().n + 1;

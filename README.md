@@ -47,6 +47,7 @@ Do this on one iPhone and one Android.
 | `app/js/audio.js` | Playback, effects, recording, delay correction, mixing |
 | `app/js/mp3-worker.js` | Makes the MP3 in the background |
 | `app/js/share.js` | Covers, MP3 tags, zip, share sheet |
+| `app/js/sparkle.js` | Twinkles, glitter and the lipstick notes on the mirror |
 | `app/js/store.js` | State, streaks, notes, songs |
 | `app/js/db.js` | Storage and migrations. **Read the rules at the top first** |
 | `app/sw.js` | Offline and updates |
@@ -57,4 +58,4 @@ Do this on one iPhone and one Android.
 
 **How vocals line up:** a short beep the singer never hears is mixed into each recording at a known moment. Finding it afterward shows exactly when the recording began. The phone's own delay is then taken off: measured by Fix recording delay, or estimated if they haven't run it.
 
-Fonts are Sora and DM Sans (Open Font License). MP3s are made with lamejs, based on LAME (LGPL, https://lame.sourceforge.net), kept as its own file in `app/vendor`.
+Fonts are Sora, DM Sans and Caveat Brush, which is the lipstick on the mirror (Open Font License). MP3s are made with lamejs, based on LAME (LGPL, https://lame.sourceforge.net), kept as its own file in `app/vendor`.

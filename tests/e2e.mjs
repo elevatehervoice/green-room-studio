@@ -182,7 +182,7 @@ try {
   ok(/^0:0[01]/.test(await pg.textContent('#clock')) && await pg.isVisible('[aria-label=Pause]'), 'loops'); await act('play').click();
 
   // saving takes
-  const save = async () => { await act('saveTake').click(); const l = await pg.textContent('#sheet .chip.on'); await act('doSave').click(); await pg.waitForSelector('#v-playlist.on', { timeout: 30000 }); return l; };
+  const save = async () => { await act('saveTake').click(); const l = await pg.textContent('#sheet .chip.on'); await act('doSave').click(); await pg.waitForSelector('#v-playlist.on', { timeout: 30000 }); if (shots && l === 'Final') { await pg.waitForTimeout(700); await pg.screenshot({ path: join(shots, '23-shower.png') }); } return l; };
   const labs = [];
   await act('saveTake').click(); await toastGone(); await shot('06-save'); await act('close').click();
   for (let i = 0; i < 3; i++) { await nav('studio'); labs.push(await save()); }
@@ -193,14 +193,20 @@ try {
   ok(await pg.waitForFunction(() => /0:0[1-6] \/ 0:0[89]/.test(document.querySelector('.take .len').textContent), null, { timeout: 6000 }).then(() => true, () => false), 'a take plays: ' + await pg.textContent('.take .len'));
   await toastGone(); await shot('07-playlist'); await pg.click('.take .pb');
 
+  // names
+  ok(takes.every(t => t.name === 'At Last') && (await pg.textContent('.take >> nth=0')).includes('At Last'), 'takes are named after the song');
+  await pg.click('.take >> nth=0 >> [data-act=rename]'); await shot('20-rename'); await pg.fill('#takeName', "Don't <i>Stop</i>"); await act('doRename').click(); await pg.waitForSelector('#sheet', { state: 'hidden' });
+  ok((await pg.textContent('.take >> nth=0 >> .ttl')) === "Don't <i>Stop</i>" && (await idb('takes')).filter(t => t.name === "Don't <i>Stop</i>").length === 1, 'rename a saved take, shown as plain text');
+  await toastGone(); await shot('21-names');
+
   // cover, download, share
   await act('cover').click(); await pg.fill('#coverTitle', 'Vol 1 & <me>'); await pg.click('[data-act=swatch] >> nth=2'); await shot('08-cover'); await act('coverDone').click();
   await pg.click('[data-to=phone]'); await pg.waitForSelector('#shareGo:not([disabled])'); await toastGone(); await shot('09-share');
   const [dl] = await Promise.all([pg.waitForEvent('download'), pg.click('#shareGo')]);
   const mp3 = join(tmp, 'take.mp3'); await dl.saveAs(mp3);
   const info = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_format', '-show_streams', '-of', 'json', mp3]));
-  ok(/^Vol 1  ?me \d{4}-\d\d-\d\d 3 Final \d{4}\.mp3$/.test(dl.suggestedFilename()), 'file name: ' + dl.suggestedFilename());
-  ok(info.format.tags.album === 'Progress Playlist, Vol 1 & <me>' && info.format.tags.artist === 'Tasha' && info.streams.some(s => s.codec_name === 'mjpeg' && s.width === 1000), 'MP3 carries title, name and cover');
+  ok(/^Vol 1  ?me \d{4}-\d\d-\d\d 3 Final Don't iStopi \d{4}\.mp3$/.test(dl.suggestedFilename()), 'file name: ' + dl.suggestedFilename());
+  ok(info.format.tags.album === 'Progress Playlist, Vol 1 & <me>' && info.format.tags.title.startsWith("Don't <i>Stop</i>, Final, ") && info.format.tags.artist === 'Tasha' && info.streams.some(s => s.codec_name === 'mjpeg' && s.width === 1000), 'MP3 carries title, name and cover');
   if (shots) execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', mp3, '-an', '-c:v', 'copy', join(shots, 'cover-in-mp3.jpg')]);
   const loud = execFileSync('sh', ['-c', `ffmpeg -i "${mp3}" -af volumedetect -vn -f null - 2>&1 | grep max_volume`]).toString();
   ok(parseFloat(loud.split('max_volume:')[1]) > -12, 'mix is not silent:' + loud.split('max_volume:')[1].trimEnd());
@@ -245,6 +251,17 @@ try {
   // a phone from the first release, with the old Harmony track
   await pg.evaluate(() => new Promise(r => { const q = indexedDB.open('greenroom-studio'); q.onsuccess = () => { const t = q.result.transaction('kv', 'readwrite'), s = t.objectStore('kv'); s.get('session').onsuccess = e => { const v = e.target.result; v.value.tracks.splice(2, 0, { id: 'v2', kind: 'v', name: 'Harmony', c: 2, vol: 60, rev: 20, echo: 5, preset: 'Bedroom', mute: false, nudge: 0, clips: [] }); v.value.sel = 'v2'; s.put(v); }; t.oncomplete = () => { q.result.close(); r(); }; }; }));
   await pg.reload(); await nav('studio'); ok(await pg.locator('.trk').count() === 2 && await pg.isVisible('.trk.sel:nth-child(2)'), 'unused Harmony track goes away, lead vocal stays');
+
+  // a take saved before names existed
+  await pg.evaluate(() => new Promise(r => { const q = indexedDB.open('greenroom-studio'); q.onsuccess = () => { const t = q.result.transaction('takes', 'readwrite'), s = t.objectStore('takes'); s.getAll().onsuccess = e => { const v = e.target.result[0]; delete v.name; s.put(v); }; t.oncomplete = () => { q.result.close(); r(); }; }; }));
+  await pg.reload(); await nav('playlist'); ok((await pg.textContent('.take .ttl')) === 'Add song name', 'older takes offer to add a name');
+  await act('rename').click(); await pg.fill('#takeName', 'Golden'); await act('doRename').click(); await pg.waitForSelector('#sheet', { state: 'hidden' });
+  await nav('studio'); await act('saveTake').click(); await pg.fill('#takeName', 'My Song'); await act('close').click();
+
+  // the mirror
+  await nav('today'); const lip = await pg.textContent('#lip'), mb = await pg.locator('.mirror').boundingBox(); await pg.mouse.click(mb.x + mb.width * .75, mb.y + 60);
+  ok(await pg.locator('.fly').count() > 5 && await pg.textContent('#lip') !== lip, 'tapping the mirror sparkles and writes a new note'); await pg.waitForTimeout(300); if (shots) await pg.screenshot({ path: join(shots, '22-sparkle.png') });
+  await pg.waitForTimeout(1200); ok(await pg.locator('.fly').count() === 0, 'sparkles clean up after themselves');
 
   // songs
   await nav('songs'); await pg.fill('#newSong', 'At Last'); await pg.press('#newSong', 'Enter'); await pg.waitForSelector('.song');
