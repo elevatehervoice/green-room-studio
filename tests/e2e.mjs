@@ -1,0 +1,248 @@
+// End-to-end check in a phone-sized Chromium. Needs Playwright and ffprobe.
+//   node tests/e2e.mjs [folder for screenshots]
+// Two halves run side by side: "studio" (recording, takes, sharing) and
+// "rest" (journal, songs, offline, updates).
+// It works on a temporary copy of the app, so it can ship itself an "update".
+import { createRequire } from 'node:module';
+import { spawn, execFileSync } from 'node:child_process';
+import { cpSync, mkdtempSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+const { chromium } = createRequire(import.meta.url)('playwright');
+
+const PART = process.env.PART;
+if (!PART) {
+  const run = part => new Promise(r => {
+    const c = spawn('node', [fileURLToPath(import.meta.url), ...process.argv.slice(2)], { env: { ...process.env, PART: part } });
+    let out = ''; c.stdout.on('data', d => { out += d; }); c.stderr.on('data', d => { out += d; });
+    c.on('close', code => { console.log(`--- ${part}\n${out}`); r(code); });
+  });
+  process.exit((await Promise.all(['studio', 'rest'].map(run))).some(Boolean) ? 1 : 0);
+}
+
+const root = fileURLToPath(new URL('..', import.meta.url)), tmp = mkdtempSync(join(tmpdir(), 'greenroom-'));
+const app = join(tmp, 'app'), shots = process.argv[2];
+cpSync(join(root, 'app'), app, { recursive: true });
+if (shots) mkdirSync(shots, { recursive: true });
+const stamp = () => execFileSync('node', [join(root, 'tools/stamp.mjs'), app]);
+stamp();
+
+let fails = 0;
+const ok = (c, m) => { console.log((c ? 'ok    ' : 'FAIL  ') + m); if (!c) fails++; };
+
+// A 7 second "karaoke track": one click a second, starting at 0.5 s.
+const SR = 44100, SECS = PART === 'studio' ? 7 : 2, pcm = new Int16Array(SR * SECS);
+for (let k = 0; k < SECS; k++) for (let i = 0; i < SR * 0.02; i++) pcm[Math.floor((k + 0.5) * SR) + i] = Math.sin(i * 2 * Math.PI * 1000 / SR) * 24000;
+const head = Buffer.alloc(44);
+head.write('RIFF', 0); head.writeUInt32LE(36 + pcm.byteLength, 4); head.write('WAVEfmt ', 8); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22);
+head.writeUInt32LE(SR, 24); head.writeUInt32LE(SR * 2, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write('data', 36); head.writeUInt32LE(pcm.byteLength, 40);
+const song = join(tmp, 'At Last <karaoke>.wav');
+writeFileSync(song, Buffer.concat([head, Buffer.from(pcm.buffer)]));
+
+const PORT = 8000 + Math.floor(Math.random() * 1000), URL0 = `http://localhost:${PORT}/`;
+const server = spawn('node', [join(root, 'tools/serve.mjs'), PORT, app]);
+await new Promise(r => server.stdout.once('data', r));
+const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+const cx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, acceptDownloads: true,
+  userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36' });
+// The fake mic hears whatever the app plays, 150 ms late.
+await cx.addInitScript(() => {
+  const real = AudioNode.prototype.connect;
+  window.loop = c => { if (!c.lp) { c.lp = c.createDelay(1); c.lp.delayTime.value = 0.15; c.lpOut = c.createMediaStreamDestination(); real.call(c.lp, c.lpOut); } return c; };
+  AudioNode.prototype.connect = function (d, ...a) { if (d instanceof AudioDestinationNode && this.context instanceof AudioContext) { window.lastCtx = loop(this.context); real.call(this, this.context.lp); } return real.call(this, d, ...a); };
+  const RealCtx = window.AudioContext;
+  window.AudioContext = class extends RealCtx { constructor(o) { super(o); window.lastCtx = loop(this); } };
+  navigator.mediaDevices.getUserMedia = async () => window.lastCtx.lpOut.stream.clone();
+  window.shared = [];
+  navigator.canShare = d => !!d.files?.length && window.allowShare !== false;
+  navigator.share = async d => { window.shared.push(d.files.map(f => [f.name, f.size, f.type])); };
+});
+const pg = await cx.newPage(), errors = [];
+pg.on('pageerror', e => errors.push('page: ' + e.message));
+pg.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+const outside = [];
+cx.on('request', r => { if (!r.url().startsWith(URL0) && !/^(blob|data):/.test(r.url())) outside.push(r.url()); });
+const shot = async n => { if (shots) { await pg.waitForTimeout(300); await pg.screenshot({ path: join(shots, n + '.png') }); } };
+const act = a => pg.locator(`[data-act=${a}]`).first();
+const nav = t => pg.click(`nav [data-tab=${t}]`);
+const toastGone = () => pg.waitForFunction(() => !document.querySelector('#toast.on'), null, { timeout: 9000 });
+const idb = (store, page = pg) => page.evaluate(s => new Promise(r => { const q = indexedDB.open('greenroom-studio'); q.onsuccess = () => { const a = q.result.transaction(s).objectStore(s).getAll(); a.onsuccess = () => { q.result.close(); r(a.result.map(x => ({ ...x, data: x.data?.byteLength }))); }; }; }), store);
+
+try {
+  await pg.goto(URL0);
+  await pg.waitForSelector('#myName'); await shot('01-welcome');
+  await pg.fill('#myName', 'Tasha'); await act('welcomeDone').click();
+  await pg.waitForFunction(() => document.querySelector('#v-today h2').textContent.includes('Tasha'), null, { timeout: 5000 }).catch(() => {});
+  ok(await pg.textContent('#v-today h2') === 'hey Tasha', 'welcome and name');
+
+  if (PART === 'studio') {
+  await nav('studio');
+  await act('saveTake').click();
+  ok((await pg.textContent('#toast')).includes('Record a vocal first'), 'cannot save an empty take');
+  await pg.setInputFiles('#file', song);
+  await pg.waitForSelector('.trk .lane span');
+  ok((await pg.textContent('#v-studio h2')) === 'At Last <karaoke>', 'karaoke upload, odd file name shown safely');
+
+  // delay check
+  await act('delay').click(); await shot('02-delay'); await act('runDelay').click();
+  await pg.waitForSelector('#sheet', { state: 'hidden', timeout: 15000 });
+  const delay = (await idb('kv')).find(x => x.key === 'settings').delay;
+  ok(delay > 0.145 && delay < 0.3, `delay check measured ${Math.round(delay * 1000)} ms (150 ms was added)`);
+
+  // recording
+  await act('rec').click();
+  await pg.waitForSelector('#count:not([hidden])'); await shot('03-count');
+  ok((await pg.textContent('#count b')) === '3', 'counts in from 3');
+  await act('cancelCount').click(); await pg.waitForSelector('#count', { state: 'hidden' });
+  await pg.waitForSelector('[data-act=rec]:not([disabled])');
+  ok(!(await idb('kv')).find(x => x.key === 'session').value.tracks[1].clips.length, 'count-in can be cancelled');
+  await act('rec').click(); await pg.waitForSelector('.tb.go.on', { timeout: 8000 });
+  await pg.waitForTimeout(1500); await shot('04-recording');
+  await nav('today');
+  ok(await pg.isVisible('#v-studio'), 'cannot wander off while recording');
+  await pg.waitForFunction(() => document.querySelectorAll('.trk')[1].querySelector('.lane span'), null, { timeout: 15000 });
+  await toastGone(); await shot('05-studio');
+  const lineUp = () => pg.evaluate(() => new Promise(r => { const q = indexedDB.open('greenroom-studio'); q.onsuccess = () => {
+    const t = q.result.transaction(['kv', 'audio']); t.objectStore('kv').get('session').onsuccess = e => {
+      const c = e.target.result.value.tracks[1].clips.at(-1);
+      t.objectStore('audio').get(c.audioId).onsuccess = async a => {
+        q.result.close();
+        const b = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(a.target.result.data), d = b.getChannelData(0), off = [];
+        for (let k = Math.ceil(c.at - 0.5); k + 0.6 < c.at + c.dur; k++) {
+          const s = Math.floor((c.from + k + 0.5 - c.at - 0.1) * 48000), w = d.subarray(s, s + 9600), m = Math.max(...w.map(Math.abs));
+          off.push((w.findIndex(v => Math.abs(v) > m * 0.35) / 48000 - 0.1) * 1000);
+        }
+        r({ off, n: e.target.result.value.tracks[1].clips.length, dur: c.dur, at: c.at });
+      }; }; }; }));
+  const l1 = await lineUp();
+  ok(l1.off.length >= 6 && l1.off.every(x => Math.abs(x) < 4), 'vocal lines up with the track: ' + l1.off.map(x => x.toFixed(1)).join(', ') + ' ms off');
+  ok(Math.abs(l1.dur - 7) < 0.15, `recording runs the full track (${l1.dur.toFixed(2)} s)`);
+
+  // punch in from the middle
+  await pg.$eval('#seek', e => { e.value = 3; e.dispatchEvent(new Event('input', { bubbles: true })); });
+  await act('rec').click(); await pg.waitForSelector('.tb.go.on', { timeout: 8000 }); await pg.waitForTimeout(1800); await act('rec').click();
+  await pg.waitForSelector('[data-act=undo]', { timeout: 8000 });
+  const clips = (await idb('kv')).find(x => x.key === 'session').value.tracks[1].clips;
+  ok(clips.length === 3 && Math.abs(clips[0].dur - 3) < 0.01 && Math.abs(clips[2].at + clips[2].dur - 7) < 0.15, 'recording from the middle keeps the rest: ' + clips.map(c => c.at.toFixed(1) + '-' + (c.at + c.dur).toFixed(1)).join(' '));
+  await act('undo').click();
+  await pg.waitForTimeout(200);
+  ok((await idb('kv')).find(x => x.key === 'session').value.tracks[1].clips.length === 1, 'can switch back to the previous recording');
+
+  // effects, mute, extra tracks, playback
+  await pg.click('[data-p="Big room"]');
+  ok(await pg.inputValue('#fx-rev') === '60', 'preset sets the sliders');
+  await pg.click('.trk:nth-child(2) .mute'); ok(await pg.isVisible('.trk:nth-child(2).muted'), 'mute');
+  await act('saveTake').click(); ok((await pg.textContent('#toast')).includes('muted'), 'explains muted vocals');
+  await pg.click('.trk:nth-child(2) .mute');
+  await act('addTrack').click(); ok(await pg.locator('.trk').count() === 4, 'add a vocal track');
+  await act('removeTrack').click(); await pg.waitForTimeout(200); ok(await pg.locator('.trk').count() === 3, 'remove it again');
+  await act('back').click(); await act('play').click(); await pg.waitForTimeout(1200);
+  ok(/^0:0[1-9]/.test(await pg.textContent('#clock')), 'plays'); await act('play').click();
+  await act('loop').click(); await pg.$eval('#seek', e => { e.value = 6; e.dispatchEvent(new Event('input', { bubbles: true })); });
+  await act('play').click(); await pg.waitForTimeout(2200);
+  ok(/^0:0[01]/.test(await pg.textContent('#clock')) && await pg.isVisible('[aria-label=Pause]'), 'loops'); await act('play').click();
+
+  // saving takes
+  const save = async () => { await act('saveTake').click(); const l = await pg.textContent('#sheet .chip.on'); await act('doSave').click(); await pg.waitForSelector('#v-playlist.on', { timeout: 30000 }); return l; };
+  const labs = [];
+  await act('saveTake').click(); await toastGone(); await shot('06-save'); await act('close').click();
+  for (let i = 0; i < 3; i++) { await nav('studio'); labs.push(await save()); }
+  ok(labs.join() === 'First take,After practice,Final', 'labels follow the day: ' + labs.join(', '));
+  const takes = await idb('takes'), audio = await idb('audio');
+  ok(takes.length === 3 && takes.every(t => audio.find(a => a.id === t.audioId)?.data > 50000), 'takes stored with their sound');
+  await pg.click('.take .pb');
+  ok(await pg.waitForFunction(() => /0:0[1-6] \/ 0:0[89]/.test(document.querySelector('.take .len').textContent), null, { timeout: 6000 }).then(() => true, () => false), 'a take plays: ' + await pg.textContent('.take .len'));
+  await toastGone(); await shot('07-playlist'); await pg.click('.take .pb');
+
+  // cover, download, share
+  await act('cover').click(); await pg.fill('#coverTitle', 'Vol 1 & <me>'); await pg.click('[data-act=swatch] >> nth=2'); await shot('08-cover'); await act('coverDone').click();
+  await pg.click('[data-to=phone]'); await pg.waitForSelector('#shareGo:not([disabled])'); await toastGone(); await shot('09-share');
+  const [dl] = await Promise.all([pg.waitForEvent('download'), pg.click('#shareGo')]);
+  const mp3 = join(tmp, 'take.mp3'); await dl.saveAs(mp3);
+  const info = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_format', '-show_streams', '-of', 'json', mp3]));
+  ok(/^Vol 1  ?me \d{4}-\d\d-\d\d 3 Final \d{4}\.mp3$/.test(dl.suggestedFilename()), 'file name: ' + dl.suggestedFilename());
+  ok(info.format.tags.album === 'Progress Playlist, Vol 1 & <me>' && info.format.tags.artist === 'Tasha' && info.streams.some(s => s.codec_name === 'mjpeg' && s.width === 1000), 'MP3 carries title, name and cover');
+  if (shots) execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', mp3, '-an', '-c:v', 'copy', join(shots, 'cover-in-mp3.jpg')]);
+  const loud = execFileSync('sh', ['-c', `ffmpeg -i "${mp3}" -af volumedetect -vn -f null - 2>&1 | grep max_volume`]).toString();
+  ok(parseFloat(loud.split('max_volume:')[1]) > -12, 'mix is not silent:' + loud.split('max_volume:')[1].trimEnd());
+  await pg.click('[data-to=tg]'); await pg.click('#sheet .chip:last-child'); await pg.waitForSelector('#shareGo:not([disabled])'); await pg.click('#shareGo');
+  await pg.waitForSelector('#sheet', { state: 'hidden' });
+  const sent = await pg.evaluate(() => window.shared);
+  ok(sent.length === 1 && sent[0].length === 3 && sent[0][0][2] === 'audio/mpeg' && sent[0][0][0].includes('First take'), 'share sheet gets all 3 MP3s, oldest first');
+  await pg.evaluate(() => { window.allowShare = false; });
+  await pg.click('[data-to=drive]'); await pg.click('#sheet .chip:last-child'); await pg.waitForSelector('#shareGo:not([disabled])');
+  const [zdl] = await Promise.all([pg.waitForEvent('download'), pg.click('#shareGo')]);
+  const z = join(tmp, 'all.zip'); await zdl.saveAs(z);
+  ok(execFileSync('python3', ['-I', '-c', 'import zipfile,sys;z=zipfile.ZipFile(sys.argv[1]);print(z.testzip(),len(z.namelist()))', z]).toString().trim() === 'None 4', 'without a share sheet, everything downloads as one good zip');
+
+  // volume 2
+  await act('newVol').click(); await act('doNewVol').click(); await pg.waitForSelector('#v-playlist .chips');
+  ok((await pg.textContent('#plist')).includes('No takes yet') && await pg.locator('#v-playlist .chips .chip').count() === 2, 'Vol 2 starts empty and Vol 1 stays');
+
+  } else {
+  // one short take to work with
+  await nav('studio'); await pg.setInputFiles('#file', song); await pg.waitForSelector('.trk .lane span');
+  await act('rec').click(); await pg.waitForFunction(() => document.querySelectorAll('.trk')[1].querySelector('.lane span'), null, { timeout: 15000 });
+  await act('saveTake').click(); await act('doSave').click(); await pg.waitForSelector('#v-playlist.on', { timeout: 30000 });
+
+  // journal
+  await nav('journal'); await pg.click('.seg [data-mode=day]');
+  await pg.fill('#j-worked', 'Bridge, slow <b>x</b>'); await pg.click('[data-v=Okay]'); await pg.waitForTimeout(500);
+  await pg.reload(); await nav('journal'); await pg.click('.seg [data-mode=day]');
+  ok(await pg.inputValue('#j-worked') === 'Bridge, slow <b>x</b>' && await pg.isVisible('.chip.on[data-v=Okay]'), 'an unfinished note survives closing the app');
+  await act('saveNote').click(); await pg.waitForSelector('.je');
+  ok(await pg.locator('.je b b').count() === 0, 'notes are shown as plain text');
+  await pg.click('.seg [data-mode=sat]'); await pg.fill('#j-q5', 'Breathing before the bridge'); await shot('10-journal-sat'); await act('saveNote').click();
+  await pg.waitForFunction(() => document.querySelectorAll('.je').length === 2);
+  ok((await pg.textContent('.focus')).includes('Breathing before'), 'focus shows on Journal'); await toastGone(); await pg.click('.seg [data-mode=day]'); await shot('11-journal');
+
+  // songs
+  await nav('songs'); await pg.fill('#newSong', 'At Last'); await pg.press('#newSong', 'Enter'); await pg.waitForSelector('.song');
+  await pg.fill('#newSong', 'Golden'); await pg.press('#newSong', 'Enter'); await pg.waitForFunction(() => document.querySelectorAll('.song').length === 2);
+  await pg.click('.song >> nth=0'); await pg.click('[data-g="0"]'); await shot('12-songs');
+  ok((await pg.textContent('.grp >> nth=0')).includes('At Last'), 'tap a song to move it');
+  await nav('guide'); await shot('13-guide');
+  await nav('today'); await shot('14-today');
+  ok((await pg.textContent('#v-today')).includes('Breathing before') && await pg.locator('.badges > div:not(.off)').count() === 2 && (await pg.textContent('.card >> nth=1')).includes('1 day streak'), 'Today shows focus, streak and milestones');
+  await pg.locator('.badges').scrollIntoViewIfNeeded(); await shot('15-today-end');
+  await pg.setViewportSize({ width: 320, height: 568 });
+  for (const t of ['today', 'studio', 'playlist', 'journal', 'songs', 'guide']) { await nav(t); const w = await pg.evaluate(() => { const v = document.querySelector('.view.on'); return v.scrollWidth - v.clientWidth; }); if (w > 0) ok(false, `${t} overflows a small phone by ${w}px`); }
+  await nav('studio'); await shot('16-small-studio'); await pg.setViewportSize({ width: 390, height: 844 });
+
+  // offline
+  await pg.evaluate(() => navigator.serviceWorker.ready); await pg.reload(); await cx.setOffline(true); await pg.reload(); await pg.waitForSelector('#v-today h2');
+  ok(await pg.textContent('#v-today h2') === 'hey Tasha', 'opens offline');
+  await nav('studio'); await act('saveTake').click(); await act('doSave').click(); await pg.waitForSelector('#v-playlist.on', { timeout: 30000 });
+  ok((await idb('takes')).length === 2, 'mixes and saves a take offline'); await cx.setOffline(false);
+
+  // an update that also changes the data layout
+  await pg.evaluate(() => caches.open('someone-elses-app'));
+  const before = [await idb('takes'), await idb('notes'), await idb('songs'), await idb('volumes'), (await idb('audio')).map(a => a.data)];
+  const dbjs = readFileSync(join(app, 'js/db.js'), 'utf8');
+  writeFileSync(join(app, 'js/db.js'), dbjs.replace("  },\n];\nexport const DATA_VERSION", "  },\n  db => { db.createObjectStore('badges', { keyPath: 'id' }); },\n];\nexport const DATA_VERSION"));
+  stamp();
+  await nav('journal'); await pg.click('.seg [data-mode=day]'); await pg.focus('#j-well');
+  await pg.evaluate(async () => { await (await navigator.serviceWorker.getRegistration()).update(); }); await pg.waitForFunction(async () => (await navigator.serviceWorker.getRegistration()).waiting);
+  await pg.waitForTimeout(300); ok(!(await pg.isVisible('#update')), 'no update notice while typing');
+  await pg.fill('#j-well', 'typed during update'); await pg.evaluate(() => document.activeElement.blur());
+  await pg.waitForSelector('#update:not([hidden])'); ok(true, 'update notice appears after'); await shot('17-update');
+  await Promise.all([pg.waitForNavigation(), pg.click('#update')]); await pg.waitForSelector('#v-today h2');
+  const after = [await idb('takes'), await idb('notes'), await idb('songs'), await idb('volumes'), (await idb('audio')).map(a => a.data)];
+  ok(JSON.stringify(before) === JSON.stringify(after), 'every take, note, song and cover is still there after the update');
+  ok(await pg.evaluate(() => new Promise(r => { const q = indexedDB.open('greenroom-studio'); q.onsuccess = () => { r(q.result.version); q.result.close(); }; })) === 2, 'the new data layout is in place');
+  const cs = await pg.evaluate(() => caches.keys());
+  ok(cs.length === 2 && cs.includes('someone-elses-app'), 'old app files cleaned up, other apps left alone');
+  await nav('journal'); await pg.click('.seg [data-mode=day]'); ok(await pg.inputValue('#j-well') === 'typed during update', 'the half-typed note survived too');
+
+  // a quiet rule check: longest streaks, layering
+  const logic = await pg.evaluate(async () => { const s = await import('./js/store.js'); const d = ['2026-03-07', '2026-03-08', '2026-03-09'];
+    return [s.streak(d, '2026-03-09'), s.streak(d, '2026-03-10'), s.streak(d, '2026-03-11'), s.longestStreak([...d, '2026-01-01'])].join(); });
+  ok(logic === '3,3,0,3', 'streak rules');
+  }
+  ok(outside.length === 0, 'nothing was requested from any other site');
+  ok(errors.length === 0, 'no errors ' + errors.join(' | '));
+} catch (e) { ok(false, e.stack); await shot('zz-fail-' + PART); console.log(errors); }
+await browser.close(); server.kill();
+console.log(fails ? `\n${fails} FAILED` : '\nAll good');
+process.exit(fails ? 1 : 0);
