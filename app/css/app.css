@@ -246,3 +246,12 @@ nav button.on::before{content:"";position:absolute;top:-3px;width:7px;height:7px
 .badges>div:not(.off) b{position:relative;overflow:hidden}
 .badges>div:not(.off) b::after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 40%,#fffc 50%,transparent 60%);transform:translateX(-100%);animation:medal 6s ease-in-out infinite}
 @keyframes medal{30%,100%{transform:translateX(100%)}}
+/* cover designer */
+.cvprev{display:block;width:min(240px,60vw);aspect-ratio:1;margin:4px auto 12px;border-radius:12px;box-shadow:0 14px 28px -8px #000a}
+.cvprev.drag{touch-action:none;cursor:grab}
+.cover.pic::before{content:none}
+.cover.pic strong{margin-top:auto;margin-bottom:8px;text-shadow:0 1px 10px #0008}
+.sw{flex-wrap:wrap}
+.sw .photo{background:linear-gradient(150deg,#fff0c2,#e6b422)}
+.sw .photo::after{content:"";display:block;width:18px;height:14px;margin:auto;border-radius:3px;background:radial-gradient(circle at 50% 55%,#fff0c2 0 3px,#1b0d08 3.5px)}
+a.btn{display:grid;place-items:center;text-decoration:none}

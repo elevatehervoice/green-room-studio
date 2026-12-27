@@ -5,29 +5,52 @@ import { S, LABELS, keyDate } from './store.js';
 export const COVERS = [['#1f7a52', '#0e2a1f'], ['#c9502f', '#7a2340'], ['#7656e0', '#1d1846'], ['#1f7f9c', '#0d2d3c'], ['#c04f86', '#3b1430']];
 export const coverCss = c => `linear-gradient(150deg,${COVERS[c].join(',')})`;
 
-export async function coverJpeg(vol) {
-  await document.fonts.load('700 100px Sora').catch(() => {});
-  const N = 1000, cv = document.createElement('canvas');
-  cv.width = cv.height = N;
-  const g = cv.getContext('2d'), gr = g.createLinearGradient(180, 0, 820, N);
-  gr.addColorStop(0, COVERS[vol.c][0]); gr.addColorStop(1, COVERS[vol.c][1]);
-  g.fillStyle = gr; g.fillRect(0, 0, N, N);
-  // the grooves of a record, same as .cover::before
-  g.strokeStyle = '#ffffff2e'; g.lineWidth = 9;
-  for (let k = 1; k <= 10; k++) { g.beginPath(); g.arc(920, 950, k * 55 - 4, 0, 7); g.stroke(); }
+export const SIZE = 1000;
+// Draws a cover: a color with record grooves, or the singer's photo (already
+// square), shaded at the top and bottom so the words can be read.
+export function drawCover(g, { title, c }, photo) {
+  const N = SIZE;
+  g.setTransform(g.canvas.width / N, 0, 0, g.canvas.width / N, 0, 0);
+  if (photo) {
+    g.drawImage(photo.img, photo.sx || 0, photo.sy || 0, photo.side || photo.img.width, photo.side || photo.img.width, 0, 0, N, N);
+    const sh = g.createLinearGradient(0, 0, 0, N);
+    for (const [at, a] of [[0, .55], [.3, .1], [.45, .12], [1, .7]]) sh.addColorStop(at, `rgba(5,16,11,${a})`);
+    g.fillStyle = sh; g.fillRect(0, 0, N, N);
+  } else {
+    const gr = g.createLinearGradient(180, 0, 820, N);
+    gr.addColorStop(0, COVERS[c][0]); gr.addColorStop(1, COVERS[c][1]);
+    g.fillStyle = gr; g.fillRect(0, 0, N, N);
+    g.strokeStyle = '#ffffff2e'; g.lineWidth = 9;      // the grooves of a record, same as .cover::before
+    for (let k = 1; k <= 10; k++) { g.beginPath(); g.arc(920, 950, k * 55 - 4, 0, 7); g.stroke(); }
+  }
   g.fillStyle = '#fff';
   g.font = '700 52px Sora, sans-serif';
   g.fillText('Progress Playlist', 80, 130);
   if (S.settings.name) g.fillText(S.settings.name, 80, 920, N - 160);
   g.font = '700 140px Sora, sans-serif';
   const lines = [];
-  for (const w of vol.title.split(/\s+/)) {
+  for (const w of title.split(/\s+/)) {
     const t = lines.length ? lines[lines.length - 1] + ' ' + w : w;
     if (lines.length && g.measureText(t).width <= N - 160) lines[lines.length - 1] = t; else lines.push(w);
   }
-  lines.forEach((l, i) => g.fillText(l, 80, 540 + (i - (lines.length - 1) / 2) * 150, N - 160));
-  const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.85));
-  return new Uint8Array(await blob.arrayBuffer());
+  // on a photo the title sits low, out of the way of a face
+  const mid = photo ? 790 - (lines.length - 1) * 75 : 540;
+  lines.forEach((l, i) => g.fillText(l, 80, mid + (i - (lines.length - 1) / 2) * 150, N - 160));
+}
+export const loadImage = blob => new Promise((ok, no) => {
+  const i = new Image(), u = URL.createObjectURL(blob);
+  i.onload = () => { ok(i); setTimeout(() => URL.revokeObjectURL(u), 1000); };
+  i.onerror = () => { URL.revokeObjectURL(u); no(new Error('not a picture')); };
+  i.src = u;
+});
+export const jpeg = async cv => (await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.86))).arrayBuffer();
+export const photoOn = v => !!(v.usePhoto && v.photo);
+export async function coverJpeg(vol) {
+  await document.fonts.load('700 100px Sora').catch(() => {});
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = SIZE;
+  drawCover(cv.getContext('2d'), vol, photoOn(vol) ? { img: await loadImage(new Blob([vol.photo], { type: 'image/jpeg' })) } : null);
+  return new Uint8Array(await jpeg(cv));
 }
 
 /* ---------- ID3 tag: title, name, playlist and cover ---------- */

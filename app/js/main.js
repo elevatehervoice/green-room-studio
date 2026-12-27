@@ -63,7 +63,7 @@ function closeSheet() {
   if (wasTrim) { studioPause(); trimDraft = null; pos = Math.max(range().a, Math.min(pos, range().b)); }
   $('sheet').hidden = $('shade').hidden = true;
   $('sheet').innerHTML = '';
-  sheetLocked = false; share = null;
+  sheetLocked = false; share = null; cd = null;
   document.querySelectorAll('.view,nav').forEach(e => { e.inert = false; });
   if (sheetFrom?.isConnected) sheetFrom.focus({ preventScroll: true });
   if (wasTrim && tab === 'studio') { renderTracks(); renderTransport(); }
@@ -494,11 +494,11 @@ ${now?.id === t.id ? `<input type="range" data-scrub min="0" max="${t.dur}" step
     || '<p class="card">No takes yet. Record one in the Studio and it lands here.</p>';
   paintTake();
 }
-const coverHtml = v => `<div class="cover" style="background:${sh.coverCss(v.c)}"><b>Progress Playlist</b><strong>${esc(v.title)}</strong><b>${esc(S.settings.name) || '&nbsp;'}</b></div>`;
+const coverHtml = v => `<div class="cover${sh.photoOn(v) ? ' pic' : ''}" style="background:${sh.photoOn(v) ? `linear-gradient(rgba(5,16,11,.55),rgba(5,16,11,.1) 30%,rgba(5,16,11,.12) 45%,rgba(5,16,11,.7)),url('${photoUrl(v)}') center/cover` : sh.coverCss(v.c)}"><b>Progress Playlist</b><strong>${esc(v.title)}</strong><b>${esc(S.settings.name) || '&nbsp;'}</b></div>`;
 function renderPlaylist() {
   const v = vol(), n = volTakes(v.id).length;
   $('v-playlist').innerHTML = `
-<div class="wash" style="--cv:${sh.COVERS[v.c][0]}"><div class="top"><span class="brand">Progress Playlist</span><span class="small">Private to you</span></div>
+<div class="wash" style="--cv:${sh.photoOn(v) ? v.tint : sh.COVERS[v.c][0]}"><div class="top"><span class="brand">Progress Playlist</span><span class="small">Private to you</span></div>
 ${S.volumes.length > 1 ? `<div class="chips">${S.volumes.map(x => `<button class="chip${x.id === v.id ? ' on' : ''}" data-act="vol" data-id="${x.id}" aria-pressed="${x.id === v.id}">${esc(x.title)}</button>`).join('')}</div>` : ''}
 <div class="pl-head">${coverHtml(v)}<div><h2>${esc(v.title)}</h2><span class="small">${n} take${n === 1 ? '' : 's'}</span><button class="btn quiet s" data-act="cover">Design cover</button></div></div></div>
 <p class="note">Don't delete your takes. You'll want to hear how far you came.</p>
@@ -508,20 +508,90 @@ ${S.volumes.length > 1 ? `<div class="chips">${S.volumes.map(x => `<button class
 ${v === curVol() && n ? `<button class="btn quiet wide" data-act="newVol">Start Vol. ${curVol().n + 1}</button>` : ''}`;
   renderTakes();
 }
+// The cover being designed: { title, c, use, img, x, y, z, moved }
+let cd = null;
 function coverSheet() {
   const v = vol();
-  sheet(`<h3>Design your cover</h3><label class="small" for="coverTitle">Cover title</label><input type="text" id="coverTitle" maxlength="24" value="${esc(v.title)}" autocomplete="off" style="margin:4px 0 14px">
-<span class="small">Color</span><div class="sw">${sh.COVERS.map((_, i) => `<button style="background:${sh.coverCss(i)}" class="${v.c === i ? 'on' : ''}" data-act="swatch" data-c="${i}" aria-pressed="${v.c === i}" aria-label="${['Green', 'Orange', 'Purple', 'Blue', 'Pink'][i]}"></button>`).join('')}</div>
-<button class="btn wide" data-act="coverDone">Save cover</button>`);
+  cd = { title: v.title, c: v.c, use: sh.photoOn(v), img: null, x: .5, y: .5, z: 1, moved: false };
+  const mine = cd;
+  sheet(`<h3>Design your cover</h3><canvas class="cvprev" id="cvPrev" width="600" height="600" role="img" aria-label="Cover preview"></canvas>
+<div id="photoTools" hidden><p class="small" style="text-align:center;margin:0">Drag the photo to move it</p><div class="sl"><label for="zoom">Zoom</label><input type="range" id="zoom" min="1" max="3" step="0.01" value="1"><span></span></div></div>
+<label class="small" for="coverTitle">Cover title</label><input type="text" id="coverTitle" maxlength="24" value="${esc(v.title)}" autocomplete="off" style="margin:4px 0 14px">
+<span class="small">Color or photo</span><div class="sw">${sh.COVERS.map((_, i) => `<button style="background:${sh.coverCss(i)}" data-act="swatch" data-c="${i}" aria-label="${['Green', 'Orange', 'Purple', 'Blue', 'Pink'][i]}"></button>`).join('')}<button class="photo" data-act="usePhoto" aria-label="Your photo" hidden></button></div>
+<div class="stack" style="margin-top:0"><button class="btn quiet" data-act="pickPhoto" id="pickPhoto">Use a photo</button><button class="btn" data-act="coverDone">Save cover</button></div>`);
+  paintCover();
+  if (v.photo) sh.loadImage(new Blob([v.photo], { type: 'image/jpeg' })).then(i => { if (cd === mine && !cd.img) { cd.img = i; paintCover(); } }).catch(() => {});
 }
+const cropOf = d => {
+  const w = d.img.width, h = d.img.height, side = Math.min(w, h) / d.z;
+  return { img: d.img, side, sx: (w - side) * d.x, sy: (h - side) * d.y };
+};
+function paintCover() {
+  if (!cd || !$('cvPrev')) return;
+  const on = cd.use && !!cd.img, b = $('sheet').querySelector('.sw .photo');
+  document.fonts.load('700 100px Sora').catch(() => {}).then(() => { if (cd && $('cvPrev')) sh.drawCover($('cvPrev').getContext('2d'), cd, cd.use && cd.img ? cropOf(cd) : null); });
+  $('photoTools').hidden = !on; $('cvPrev').classList.toggle('drag', on);
+  b.hidden = !cd.img;
+  $('pickPhoto').textContent = cd.img ? 'Pick a different photo' : 'Use a photo';
+  $('sheet').querySelectorAll('.sw button').forEach(e => { const y = e === b ? on : !cd.use && +e.dataset.c === cd.c; e.classList.toggle('on', y); e.setAttribute('aria-pressed', y); });
+}
+async function takePhoto(file) {
+  const mine = cd;
+  try {
+    const i = await sh.loadImage(file), k = Math.min(1, 1600 / Math.min(i.width, i.height), 3200 / Math.max(i.width, i.height)), cv = document.createElement('canvas');
+    if (!mine || cd !== mine) return;
+    cv.width = Math.round(i.width * k); cv.height = Math.round(i.height * k);
+    cv.getContext('2d').drawImage(i, 0, 0, cv.width, cv.height);
+    Object.assign(cd, { img: cv, use: true, x: .5, y: .5, z: 1, moved: true });
+    $('zoom').value = 1; fillRanges($('sheet')); paintCover();
+  } catch (e) { sorry(e, "That photo wouldn't open. Try another one."); }
+}
+let pan = null;
+document.addEventListener('pointerdown', e => {
+  if (e.target.id !== 'cvPrev' || !cd?.use || !cd.img || !e.isPrimary) return;
+  pan = { id: e.pointerId, px: e.clientX, py: e.clientY, x: cd.x, y: cd.y, w: e.target.clientWidth };
+  e.target.setPointerCapture(e.pointerId);
+});
+document.addEventListener('pointermove', e => {
+  if (pan?.id !== e.pointerId || !cd?.img) return;
+  const { side } = cropOf(cd), go = (from, d, room) => (room < 1 ? .5 : Math.max(0, Math.min(1, from - d / pan.w * side / room)));
+  cd.x = go(pan.x, e.clientX - pan.px, cd.img.width - side); cd.y = go(pan.y, e.clientY - pan.py, cd.img.height - side);
+  cd.moved = true; paintCover();
+});
+for (const ev of ['pointerup', 'pointercancel']) document.addEventListener(ev, e => { if (pan?.id === e.pointerId) pan = null; });
+async function saveCover() {
+  const v = vol(), d = cd, next = { ...v, title: d.title.trim() || 'Vol ' + v.n, c: d.c, usePhoto: d.use && !!d.img };
+  try {
+    if (d.img && d.moved) {
+      const cv = document.createElement('canvas'), g = cv.getContext('2d'), k = cropOf(d);
+      cv.width = cv.height = sh.SIZE;
+      g.drawImage(d.img, k.sx, k.sy, k.side, k.side, 0, 0, sh.SIZE, sh.SIZE);
+      next.photo = await sh.jpeg(cv);
+      // the photo's own color, kept dark enough for white words, tints the page
+      const one = document.createElement('canvas'), o = one.getContext('2d');
+      one.width = one.height = 1; o.drawImage(cv, 0, 0, 1, 1);
+      const p = [...o.getImageData(0, 0, 1, 1).data].slice(0, 3), dim = Math.min(1, 110 / Math.max(...p, 1));
+      next.tint = `rgb(${p.map(x => Math.round(x * dim)).join(',')})`;
+    }
+    await db.put('volumes', next);
+    Object.assign(v, next); photoUrls.delete(v.id);
+    closeSheet(); renderPlaylist(); toast('Cover saved. It goes with your takes when you save or share them.');
+  } catch (e) { sorry(e, "The cover didn't save. Try again."); }
+}
+const photoUrls = new Map();
+const photoUrl = v => { if (!photoUrls.has(v.id)) photoUrls.set(v.id, URL.createObjectURL(new Blob([v.photo], { type: 'image/jpeg' }))); return photoUrls.get(v.id); };
 
 /* ---------- share ---------- */
 let share = null;
 const DEST = {
   phone: ['Save to phone', isIOS ? 'On the next screen, pick Save to Files.' : 'Downloads as MP3, with your cover on it.'],
-  drive: ['Save to Drive', 'On the next screen, pick Drive. You need the Google Drive app on your phone.'],
-  tg: ['Share to Telegram', 'On the next screen, pick Telegram, then choose the chat.'],
+  drive: ['Save to Drive', 'On the next screen, pick Drive. The file is already attached, so just choose a folder and save.'],
+  tg: ['Share to Telegram', 'Tap the button and pick Telegram on the next screen, then the group. Your take is already attached. Your post gets copied too, so if you don\'t see it there, just paste it in.'],
 };
+const APP = { drive: ['Drive', 'https://drive.google.com/drive/recent'], tg: ['Telegram', 'tg://'] };
+// Posts being written, kept while the app is open so backing out loses nothing.
+const posts = new Map();
+const postText = s => posts.get(s.key) ?? s.starter;
 function shareSheet(to, takeId) {
   const v = vol(), all = volTakes(v.id);
   if (!all.length) { toast('No takes here yet. Record one first.'); return; }
@@ -530,12 +600,18 @@ function shareSheet(to, takeId) {
     : { 'Latest take': all.slice(0, 1), Today: all.filter(t => t.day === dayKey()), 'Last 7 days': all.filter(t => t.day >= wk), [`All of ${v.title}`]: all };
   for (const k in sets) if (!sets[k].length) delete sets[k];
   const keep = { to, v, sets, set: Object.keys(sets)[0], n: 0 };
-  share = keep; drawShare(); prepShare();
+  setPost(keep); share = keep; drawShare(); prepShare();
+}
+function setPost(s) {
+  const l = s.sets[s.set];
+  s.key = l.map(t => t.id).join();
+  s.starter = l.length === 1 ? (l[0].name ? `${l[0].name}, ${l[0].label.toLowerCase()}` : l[0].label) : '';
 }
 function drawShare() {
   const s = share, one = Object.keys(s.sets).length === 1 && s.set === 'This take';
   const h = `<h3>${s.to ? DEST[s.to][0] : 'Save or share this take'}</h3>
 ${one ? `<p>${s.sets[s.set][0].name ? `<b>${esc(s.sets[s.set][0].name)}</b><br>` : ''}${esc(s.sets[s.set][0].label)}, ${dayName(s.sets[s.set][0].day)}</p>` : `<div class="chips">${Object.keys(s.sets).map(k => `<button class="chip${k === s.set ? ' on' : ''}" data-act="shareSet" data-k="${esc(k)}" aria-pressed="${k === s.set}">${esc(k)} (${s.sets[k].length})</button>`).join('')}</div>`}
+${s.to === 'tg' ? `<label class="small" for="post">Write your post</label><textarea id="post" maxlength="1000" rows="3" placeholder="How did it go? What should they listen for?" style="margin:4px 0 12px">${esc(postText(s))}</textarea>` : ''}
 ${s.to ? `<p class="small">${DEST[s.to][1]}</p>` : ''}
 <div class="stack">${s.to ? `<button class="btn" id="shareGo" data-act="shareGo" data-to="${s.to}" disabled>Getting it ready...</button>`
     : Object.keys(DEST).map(k => `<button class="btn${k === 'tg' ? '' : ' quiet'}" data-act="shareGo" data-to="${k}" disabled>${DEST[k][0]}</button>`).join('')}
@@ -560,25 +636,39 @@ async function prepShare() {
       if (!live()) return;
     } else s.zip = null;
     const before = groups.slice(0, s.n).reduce((n, g) => n + g.length, 0);
-    $('sheet').querySelectorAll('[data-act=shareGo]').forEach(b => {
-      b.disabled = false;
-      if (b.id === 'shareGo') b.textContent = groups.length > 1 ? `Send takes ${before + 1} to ${before + files.length} of ${takes.length}` : DEST[s.to][0];
-    });
+    s.goText = groups.length > 1 ? `Send takes ${before + 1} to ${before + files.length} of ${takes.length}` : null;
+    shareReady();
   } catch (e) { if (live()) { closeSheet(); sorry(e, "Those takes couldn't be packed up. Try again."); } }
+}
+function shareReady() {
+  $('sheet').querySelectorAll('[data-act=shareGo]').forEach(b => { b.disabled = false; if (b.id === 'shareGo') b.textContent = share.goText || DEST[share.to][0]; });
+}
+function shareDone(to, saved = false) {
+  if (!APP[to]) { closeSheet(); return; }
+  const [name, url] = APP[to];
+  sheet(`<h3>${saved ? 'Saved to your Downloads' : 'All set'}</h3><p>${saved ? `This phone can't hand it over directly. Open ${name} and add it from there.${to === 'tg' ? ' Your post is copied, ready to paste.' : ''}` : to === 'tg' ? 'Want to go see it in the group?' : 'Want to check that it landed?'}</p><div class="stack"><a class="btn" href="${url}" target="_blank" rel="noopener">Open ${name}</a><button class="btn quiet" data-act="close">Back to my playlist</button></div>`);
 }
 async function shareGo(to) {
   const s = share;
   if (!s?.files) return;
+  // From a single take's menu, stop to write the post first.
+  if (to === 'tg' && s.to !== 'tg') { s.to = 'tg'; drawShare(); shareReady(); return; }
+  const post = to === 'tg' && s.n === 0 ? postText(s).trim() : '';
+  // Not awaited: the share screen must open straight from the tap.
+  if (post) { try { navigator.clipboard?.writeText(post).catch(() => {}); } catch { /* they can still type it there */ } }
   const fall = () => {
     if (s.zip) sh.download(s.zip, sh.zipName(s.v)); else s.files.forEach(f => sh.download(f, f.name));
-    toast(to === 'phone' ? 'Saved. Look in your Downloads.' : `Saved to your Downloads. Open ${to === 'drive' ? 'Drive' : 'Telegram'} and add it from there.`, 7000);
+    if (share === s) shareDone(to, true);
+    if (to === 'phone') toast('Saved. Look in your Downloads.');
   };
   if (viaSheet(to, s.files)) {
-    try { await navigator.share({ files: s.files }); }
-    catch (e) { if (e.name === 'AbortError') return; console.error(e); fall(); if (share === s) closeSheet(); return; }
-  } else fall();
+    // Android passes the post along as the caption. On iPhone, extra text can
+    // knock the file out of some apps, so there it only goes on the clipboard.
+    try { await navigator.share({ files: s.files, ...(post && !isIOS && { text: post }) }); }
+    catch (e) { if (e.name === 'AbortError') return; console.error(e); fall(); return; }
+  } else { fall(); return; }
   if (share !== s) return;
-  if (s.n + 1 < s.groups.length) { s.n++; s.files = null; drawShare(); prepShare(); } else closeSheet();
+  if (s.n + 1 < s.groups.length) { s.n++; s.files = null; drawShare(); prepShare(); } else shareDone(to);
 }
 
 /* ---------- journal ---------- */
@@ -776,19 +866,15 @@ const A = {
   },
   vol(d) { viewVol = d.id; renderPlaylist(); },
   cover: coverSheet,
-  swatch(d, el) { $('sheet').querySelectorAll('.sw button').forEach(b => { b.classList.toggle('on', b === el); b.setAttribute('aria-pressed', b === el); }); },
-  async coverDone() {
-    const v = vol();
-    v.title = $('coverTitle').value.trim() || 'Vol ' + v.n;
-    v.c = +$('sheet').querySelector('.sw .on').dataset.c;
-    closeSheet(); renderPlaylist();
-    try { await db.put('volumes', v); toast('Cover saved. It goes with your takes when you save or share them.'); } catch (e) { sorry(e, "The cover didn't save."); }
-  },
+  swatch(d) { cd.c = +d.c; cd.use = false; paintCover(); },
+  usePhoto() { cd.use = true; paintCover(); },
+  pickPhoto: () => $('photo').click(),
+  coverDone: saveCover,
   newVol() { const n = curVol().n + 1; sheet(`<h3>Start Vol. ${n}?</h3><p>New takes go in a fresh playlist. ${esc(curVol().title)} stays right here with everything in it.</p><div class="stack"><button class="btn" data-act="doNewVol">Start Vol. ${n}</button><button class="btn quiet" data-act="close">Not yet</button></div>`); },
   async doNewVol() { closeSheet(); try { await startVolume(); } catch (e) { sorry(e, "That didn't save. Try again."); } viewVol = null; renderPlaylist(); $('v-playlist').scrollTop = 0; },
   shareTake: d => shareSheet(null, d.id),
   shareAll: d => shareSheet(d.to),
-  shareSet(d) { Object.assign(share, { set: d.k, n: 0, files: null }); drawShare(); prepShare(); },
+  shareSet(d) { Object.assign(share, { set: d.k, n: 0, files: null }); setPost(share); drawShare(); prepShare(); },
   shareGo: d => shareGo(d.to),
   // journal, songs, guide
   jmode(d) { flushDrafts(); jmode = d.mode; const y = $('v-journal').scrollTop; renderJournal(); $('v-journal').scrollTop = y; },
@@ -836,6 +922,8 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (!$('co
 document.addEventListener('input', e => {
   const t = e.target;
   if (t.type === 'range') t.style.setProperty('--v', (t.value - t.min) / (t.max - t.min || 1) * 100 + '%');
+  if (t.id === 'coverTitle') { cd.title = t.value; paintCover(); } else if (t.id === 'zoom') { cd.z = +t.value; cd.moved = true; paintCover(); }
+  if (t.id === 'post') posts.set(share.key, t.value);
   if (t.dataset.fx) {
     const k = t.dataset.fx;
     if (k === 'nudge' && Math.abs(t.value) < 10) t.value = 0;       // easy to land back on zero
@@ -854,7 +942,7 @@ document.addEventListener('change', e => {
     sess().takeName = t.value.trim(); saveSession().catch(() => {});
   } else if (t.id === 'seek') { pos = range().a + +t.value; paintPos(); if (resume) studioPlay(pos); resume = false; } else if (t.id === 'focusText') {     // also saved when they tap away without pressing Save
     if (t.value.trim()) saveFocus(t.value.trim()).catch(err => sorry(err, "That didn't save. Try again."));
-  } else if (t.dataset.scrub !== undefined) { player.currentTime = +t.value; delete t.dataset.drag; } else if (t.id === 'file') {
+  } else if (t.dataset.scrub !== undefined) { player.currentTime = +t.value; delete t.dataset.drag; } else if (t.id === 'photo') { const f = t.files[0]; t.value = ''; if (f) takePhoto(f); } else if (t.id === 'file') {
     pickedFile = t.files[0]; t.value = '';
     if (!pickedFile || busy()) return;
     studioPause();

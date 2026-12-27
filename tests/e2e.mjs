@@ -56,7 +56,8 @@ await cx.addInitScript(() => {
   navigator.mediaDevices.getUserMedia = async () => window.lastCtx.lpOut.stream.clone();
   window.shared = [];
   navigator.canShare = d => !!d.files?.length && window.allowShare !== false;
-  navigator.share = async d => { window.shared.push(d.files.map(f => [f.name, f.size, f.type])); };
+  navigator.share = async d => { window.shared.push(d.files.map(f => [f.name, f.size, f.type])); window.sharedText = d.text; };
+  navigator.clipboard.writeText = async t => { window.copied = t; };
 });
 const pg = await cx.newPage(), errors = [];
 pg.on('pageerror', e => errors.push('page: ' + e.message));
@@ -201,6 +202,13 @@ try {
 
   // cover, download, share
   await act('cover').click(); await pg.fill('#coverTitle', 'Vol 1 & <me>'); await pg.click('[data-act=swatch] >> nth=2'); await shot('08-cover'); await act('coverDone').click();
+  // a photo for the cover: red on the left, blue on the right, wider than tall
+  const pic = join(tmp, 'me.png'); execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=red:s=900x1200', '-f', 'lavfi', '-i', 'color=blue:s=900x1200', '-filter_complex', 'hstack', '-frames:v', '1', pic]);
+  await act('cover').click(); await pg.setInputFiles('#photo', pic); await pg.waitForSelector('#photoTools:not([hidden])');
+  const cp = await pg.locator('#cvPrev').boundingBox(); await pg.mouse.move(cp.x + 50, cp.y + 90); await pg.mouse.down(); await pg.mouse.move(cp.x + 230, cp.y + 90, { steps: 6 }); await pg.mouse.up(); await pg.waitForTimeout(100);
+  const rgb = await pg.evaluate(() => [...document.querySelector('#cvPrev').getContext('2d').getImageData(420, 260, 1, 1).data]);
+  ok(rgb[0] > 150 && rgb[2] < 40, 'photo cover: dragging moves the photo ' + rgb.slice(0, 3)); await toastGone(); await shot('24-photo');
+  await act('coverDone').click(); await pg.waitForSelector('.cover.pic'); await toastGone(); await shot('25-photo-cover');
   await pg.click('[data-to=phone]'); await pg.waitForSelector('#shareGo:not([disabled])'); await toastGone(); await shot('09-share');
   const [dl] = await Promise.all([pg.waitForEvent('download'), pg.click('#shareGo')]);
   const mp3 = join(tmp, 'take.mp3'); await dl.saveAs(mp3);
@@ -210,8 +218,11 @@ try {
   if (shots) execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', mp3, '-an', '-c:v', 'copy', join(shots, 'cover-in-mp3.jpg')]);
   const loud = execFileSync('sh', ['-c', `ffmpeg -i "${mp3}" -af volumedetect -vn -f null - 2>&1 | grep max_volume`]).toString();
   ok(parseFloat(loud.split('max_volume:')[1]) > -12, 'mix is not silent:' + loud.split('max_volume:')[1].trimEnd());
-  await pg.click('[data-to=tg]'); await pg.click('#sheet .chip:last-child'); await pg.waitForSelector('#shareGo:not([disabled])'); await pg.click('#shareGo');
-  await pg.waitForSelector('#sheet', { state: 'hidden' });
+  await pg.click('[data-to=tg]'); await pg.waitForSelector('#shareGo:not([disabled])');
+  ok((await pg.inputValue('#post')).endsWith(', final'), 'post starts with the song and take'); await pg.click('#sheet .chip:last-child'); await pg.fill('#post', 'Listen to the bridge!'); await shot('26-post'); await pg.waitForSelector('#shareGo:not([disabled])'); await pg.click('#shareGo');
+  await pg.waitForSelector('a[href="tg://"]'); await shot('27-sent'); await act('close').click();
+  ok(await pg.evaluate(() => window.copied === 'Listen to the bridge!' && window.sharedText === window.copied), 'the post goes along with the takes');
+  await act('shareTake').click(); await pg.waitForSelector('[data-to=tg][data-act=shareGo]:not([disabled])'); await pg.click('#sheet [data-to=tg]'); await pg.waitForSelector('#post'); ok(await pg.isEnabled('#shareGo') && await pg.evaluate(() => window.shared.length) === 1, 'one take: write first, then send'); await act('close').click();
   const sent = await pg.evaluate(() => window.shared);
   ok(sent.length === 1 && sent[0].length === 3 && sent[0][0][2] === 'audio/mpeg' && sent[0][0][0].includes('First take'), 'share sheet gets all 3 MP3s, oldest first');
   await pg.evaluate(() => { window.allowShare = false; });
@@ -220,6 +231,7 @@ try {
   const z = join(tmp, 'all.zip'); await zdl.saveAs(z);
   ok(execFileSync('python3', ['-I', '-c', 'import zipfile,sys;z=zipfile.ZipFile(sys.argv[1]);print(z.testzip(),len(z.namelist()))', z]).toString().trim() === 'None 4', 'without a share sheet, everything downloads as one good zip');
 
+  ok((await pg.textContent('#sheet h3')) === 'Saved to your Downloads', 'says so when the file only went to Downloads'); await act('close').click();
   // volume 2
   await act('newVol').click(); await act('doNewVol').click(); await pg.waitForSelector('#v-playlist .chips');
   ok((await pg.textContent('#plist')).includes('No takes yet') && await pg.locator('#v-playlist .chips .chip').count() === 2, 'Vol 2 starts empty and Vol 1 stays');

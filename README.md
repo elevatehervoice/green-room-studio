@@ -35,7 +35,8 @@ Do this on one iPhone and one Android.
 - [ ] Tap and drag on a track to pick a spot, then record from there
 - [ ] Trim to one part of the song and save it
 - [ ] Save a full-length take and play it from the Playlist
-- [ ] Save to phone, Save to Drive and Share to Telegram
+- [ ] Save to phone, Save to Drive and Share to Telegram, with a post written first
+- [ ] Put a photo on the cover and check it shows on a shared take
 - [ ] Turn on airplane mode and open the app
 - [ ] Publish a small change, reopen the app, tap "New version, tap to refresh". Takes and notes are still there
 
