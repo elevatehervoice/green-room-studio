@@ -32,6 +32,8 @@ Do this on one iPhone and one Android.
 - [ ] Load a karaoke track, run Fix recording delay, record, and hear the vocal on the beat
 - [ ] On iPhone, playback works with the ring switch on silent
 - [ ] Lock the phone while recording. What was sung so far is kept
+- [ ] Tap and drag on a track to pick a spot, then record from there
+- [ ] Trim to one part of the song and save it
 - [ ] Save a full-length take and play it from the Playlist
 - [ ] Save to phone, Save to Drive and Share to Telegram
 - [ ] Turn on airplane mode and open the app

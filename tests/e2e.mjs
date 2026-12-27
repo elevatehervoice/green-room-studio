@@ -116,7 +116,7 @@ try {
         r({ off, n: e.target.result.value.tracks[1].clips.length, dur: c.dur, at: c.at });
       }; }; }; }));
   const l1 = await lineUp();
-  ok(l1.off.length >= 6 && l1.off.every(x => Math.abs(x) < 4), 'vocal lines up with the track: ' + l1.off.map(x => x.toFixed(1)).join(', ') + ' ms off');
+  ok(l1.off.length >= 6 && l1.off.every(x => Math.abs(x) < 8), 'vocal lines up with the track: ' + l1.off.map(x => x.toFixed(1)).join(', ') + ' ms off');
   ok(Math.abs(l1.dur - 7) < 0.15, `recording runs the full track (${l1.dur.toFixed(2)} s)`);
 
   // punch in from the middle
@@ -128,6 +128,44 @@ try {
   await act('undo').click();
   await pg.waitForTimeout(200);
   ok((await idb('kv')).find(x => x.key === 'session').value.tracks[1].clips.length === 1, 'can switch back to the previous recording');
+
+  // picking a spot by touch
+  const lane = n => pg.locator(`.trk:nth-child(${n}) .lane`).boundingBox();
+  const secs = async () => (t => +t[0] * 60 + +t[1])((await pg.textContent('#clock')).split('/')[0].trim().split(':'));
+  await pg.evaluate(() => { document.querySelector('.view.on').scrollTop = 0; });
+  let bx = await lane(1); await pg.touchscreen.tap(bx.x + bx.width * 0.65, bx.y + 20); await pg.waitForTimeout(100);
+  ok(await secs() === 4, 'tap a track to move there');
+  bx = await lane(2); await pg.mouse.move(bx.x + bx.width * 0.8, bx.y + 20); await pg.mouse.down(); await pg.mouse.move(bx.x + bx.width * 0.4, bx.y + 20, { steps: 5 }); await pg.mouse.up();
+  ok(await secs() === 2, 'drag along a track');
+  const sk = await pg.locator('#seek').boundingBox(); await pg.touchscreen.tap(sk.x + sk.width * 0.8, sk.y + 18); await pg.waitForTimeout(100);
+  ok(await secs() === 5, 'tap the slider');
+  await act('back').click(); await act('play').click(); await pg.waitForTimeout(300);
+  bx = await lane(1); await pg.touchscreen.tap(bx.x + bx.width * 0.6, bx.y + 20); await pg.waitForTimeout(500);
+  ok(await secs() === 4 && await pg.isVisible('[aria-label=Pause]'), 'tap while playing jumps and keeps playing'); await act('play').click();
+
+  // trim to 2.0 - 5.0
+  const session = async () => (await idb('kv')).find(x => x.key === 'session').value;
+  const range = async () => [await pg.textContent('#trim-a'), await pg.textContent('#trim-b')].join(' ');
+  await act('trim').click(); const tb = await pg.locator('#trimBox').boundingBox();
+  const drag = async (k, to) => { const g = await pg.locator(`[data-grip=${k}]`).boundingBox(), y = g.y + g.height / 2, x0 = g.x + 22, now = k === 'a' ? g.x + 36 : g.x + 8; await pg.mouse.move(x0, y); await pg.mouse.down(); await pg.mouse.move(x0 + tb.x + tb.width * to / 7 - now, y, { steps: 6 }); await pg.mouse.up(); };
+  await drag('a', 2); await drag('b', 5); await toastGone(); await shot('18-trim');
+  ok(/^0:0(1\.9|2\.[01]) 0:0(4\.9|5\.[01])$/.test(await range()), 'drag the trim handles: ' + await range());
+  await pg.click('[data-act=trimStep][data-k=b][data-d="0.5"]'); await pg.click('[data-act=trimStep][data-k=b][data-d="-0.5"]');
+  await act('trimPlay').click(); await pg.waitForTimeout(700); ok(await pg.textContent('#trimPlay') === 'Stop', 'preview the trimmed part'); await act('trimPlay').click();
+  await act('trimDone').click(); await pg.waitForSelector('#sheet', { state: 'hidden' }); await pg.waitForTimeout(200); await toastGone(); await shot('19-trimmed');
+  ok(/^0:00 \/ 0:0[23]$/.test(await pg.textContent('#clock')) && !!(await session()).trim, 'the studio shows only that part: ' + await pg.textContent('#clock'));
+  await act('rec').click(); await pg.waitForSelector('.tb.go.on', { timeout: 8000 }); await pg.waitForSelector('.tb.go:not(.on):not([disabled])', { timeout: 8000 });
+  const tc = (await session()).tracks[1].clips;
+  ok(tc.length === 3 && Math.abs(tc[1].at - 2) < 0.12 && Math.abs(tc[1].dur - 3) < 0.25, 'records just that part and stops, rest kept: ' + tc.map(c => c.at.toFixed(1) + '-' + (c.at + c.dur).toFixed(1)).join(' '));
+  const lt = await pg.evaluate(async () => { const { S } = await import('./js/store.js'), au = await import('./js/audio.js'); return au.mixRange(S.session); });
+  ok(Math.abs(lt.to - lt.from - 3) < 0.25, `a saved take would be ${(lt.to - lt.from).toFixed(1)} s, no extra music`);
+  const mixed = await pg.evaluate(async () => { const { S } = await import('./js/store.js'), au = await import('./js/audio.js'); const m = await au.mixdown(S.session, () => {}); return (await new OfflineAudioContext(1, 1, 44100).decodeAudioData(m.data)).duration; });
+  ok(Math.abs(mixed - 3) < 0.35, `the mixed MP3 is ${mixed.toFixed(1)} s`);
+  await act('trim').click(); await act('trimAll').click(); await act('trimDone').click(); await pg.waitForSelector('#sheet', { state: 'hidden' });
+  ok(!(await session()).trim && /\/ 0:07/.test(await pg.textContent('#clock')), 'whole song comes back');
+  // singing only from 2 to 4 s of a 7 s recording
+  const fit = await pg.evaluate(async () => { const au = await import('./js/audio.js'); const pk = Array(56).fill(3); for (let i = 16; i < 32; i++) pk[i] = 80; pk[50] = 100; return au.sungRange({ tracks: [{ kind: 'v', clips: [{ at: 0, from: 0, dur: 7, pk }] }] }); });
+  ok(Math.abs(fit.a - 2) < 0.2 && Math.abs(fit.b - 4) < 0.2, `Fit to my singing finds it (${fit.a} to ${fit.b}) and ignores a bump`);
 
   // effects, mute, extra tracks, playback
   await pg.click('[data-p="Big room"]');

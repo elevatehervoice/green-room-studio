@@ -171,10 +171,10 @@ export const length = s => Math.max(0, ...clipsOf(s).map(c => c.at + c.dur));
 let live = null;                         // { mx, t0, from }
 export const isPlaying = () => !!live;
 export const position = () => (live ? Math.max(live.from, ctx.currentTime - live.t0 + live.from) : null);
-function begin(session, from, when, skipId) {
+function begin(session, from, when, to = Infinity, skipId) {
   stopLive();
   const mx = mixer(ctx, session);
-  schedule(ctx, mx, session, when, from, Infinity, skipId);
+  schedule(ctx, mx, session, when, from, to, skipId);
   live = { mx, t0: when, from };
 }
 export function stopLive() {
@@ -185,12 +185,12 @@ export function stopLive() {
   setTimeout(() => { mx.sources.forEach(s => { try { s.stop(); } catch { /* not started */ } }); mx.master.disconnect(); }, 80);
   return p;
 }
-export async function play(session, from) {
+export async function play(session, from, to) {
   audioMode('playback');
   const u = unlock();
   await ensureBuffers(session);
   await u;
-  begin(session, from, ctx.currentTime + 0.05);
+  begin(session, from, ctx.currentTime + 0.05, to);
 }
 export function applyFx(session) {
   if (live) for (const t of session.tracks) { const n = live.mx.tracks.get(t.id); if (n) setTrack(n, t, ctx.currentTime); }
@@ -269,12 +269,14 @@ const phoneDelay = (measured, inLat) =>
 
 let session4rec = null;
 // Counts in, then records onto trackId from `from`. Resolves once singing starts.
-export async function record(session, trackId, from, { measured, onCount, cancelled, onLost }) {
+// Mid-song, the music plays under the count so the singer can find their note.
+export async function record(session, trackId, from, { to, measured, onCount, cancelled, onLost }) {
   const cap = await capture(onLost);
   try {
     await ensureBuffers(session);
     const BEAT = 0.8, start = Math.max(ctx.currentTime, cap.mark) + 0.15 + BEAT * 3;
-    begin(session, from, start, trackId);
+    const lead = from >= BEAT * 3 ? BEAT * 3 : 0;
+    begin(session, from - lead, start - lead, to, trackId);
     session4rec = { cap, start, from, measured };
     for (let last = 0; ;) {
       const left = start - ctx.currentTime;
@@ -339,13 +341,40 @@ export async function measureDelay() {
 }
 
 /* ---------- mix down ---------- */
+// What a saved take covers: from the first vocal to just past the last one,
+// and never outside the trimmed part. Null if there's no vocal in there.
+export function mixRange(session) {
+  const { a, b } = session.trim || { a: 0, b: Infinity };
+  const v = session.tracks.filter(t => t.kind === 'v' && !t.mute).flatMap(t => t.clips.map(c => {
+    const at = c.at + (t.nudge || 0) / 1000;
+    return { a: Math.max(a, at), b: Math.min(b, at + c.dur) };
+  })).filter(c => c.b - c.a > 0.3);
+  if (!v.length) return null;
+  return { from: Math.max(0, Math.min(...v.map(c => c.a))), to: Math.min(b, Math.max(...v.map(c => c.b)) + 2) };
+}
+// Where the actual singing starts and stops, judged from the waveform.
+export function sungRange(session) {
+  let a = Infinity, b = -Infinity;
+  for (const t of session.tracks) {
+    if (t.kind !== 'v' || t.mute) continue;
+    for (const c of t.clips) {
+      const pk = c.pk.slice(Math.floor(c.from * PEAK_RATE), Math.ceil((c.from + c.dur) * PEAK_RATE));
+      const floor = [...pk].sort((x, y) => x - y)[Math.floor(pk.length * 0.95)] * 0.25;
+      // needs company within half a second, so a lone bump doesn't count
+      const on = pk.map((v, i) => v > floor && pk.slice(Math.max(0, i - 4), i + 5).filter(x => x > floor).length >= 3);
+      const i = on.indexOf(true), j = on.lastIndexOf(true), at = c.at + (t.nudge || 0) / 1000;
+      if (i < 0) continue;
+      a = Math.min(a, at + i / PEAK_RATE); b = Math.max(b, at + (j + 1) / PEAK_RATE);
+    }
+  }
+  return b > a ? { a, b } : null;
+}
 export async function mixdown(session, onProgress) {
   await ensureBuffers(session);
-  const v = session.tracks.filter(t => t.kind === 'v' && !t.mute).flatMap(t => t.clips.map(c => ({ a: c.at + (t.nudge || 0) / 1000, b: c.at + c.dur + (t.nudge || 0) / 1000 })));
-  const from = Math.max(0, Math.min(...v.map(c => c.a))), end = Math.max(...v.map(c => c.b)), dur = end - from + 2;
+  const { from, to } = mixRange(session), dur = to - from, fade = Math.min(1.6, to - from, Math.max(0.4, to - vocalEnd(session)));
   const SR = 44100, off = new OfflineAudioContext(2, Math.ceil(dur * SR), SR), mx = mixer(off, session);
-  schedule(off, mx, session, 0, from, end + 2);
-  mx.master.gain.setValueAtTime(1, dur - 1.6); mx.master.gain.linearRampToValueAtTime(0, dur);
+  schedule(off, mx, session, 0, from, to);
+  mx.master.gain.setValueAtTime(1, dur - fade); mx.master.gain.linearRampToValueAtTime(0, dur);
   const out = await off.startRendering();
   const L = out.getChannelData(0).slice(), R = out.getChannelData(1).slice();
   const data = await new Promise((ok, no) => {

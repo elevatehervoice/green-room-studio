@@ -153,12 +153,13 @@ export async function sweepAudio() {
   for (const k of await db.keys('audio')) if (k.startsWith('st-') && !used.has(k) && old(k)) await db.del('audio', k);
 }
 // Lay a new recording over a track: it replaces only the stretch it covers.
-export function layClip(clips, clip) {
-  const a = clip.at, b = clip.at + clip.dur, out = [];
+export const layClip = (clips, clip) => [...cutClips(clips, clip.at, clip.at + clip.dur), clip].sort((x, y) => x.at - y.at);
+export function cutClips(clips, a, b) {
+  const out = [];
   for (const c of clips) {
     const end = c.at + c.dur;
     if (c.at < a) out.push({ ...c, dur: Math.min(end, a) - c.at });
     if (end > b) { const s = Math.max(c.at, b); out.push({ ...c, at: s, from: c.from + s - c.at, dur: end - s }); }
   }
-  return [...out, clip].filter(c => c.dur > 0.05).sort((x, y) => x.at - y.at);
+  return out.filter(c => c.dur > 0.05);
 }

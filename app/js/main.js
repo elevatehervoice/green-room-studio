@@ -6,7 +6,7 @@ import * as sh from './share.js';
 import {
   S, LABELS, DAYQ, SATQ, FEEL, GROUPS, uid, load, saveSettings, saveDrafts, saveSession, dayKey, dayName, addDays,
   saveFocus, streak, longestStreak, takesOn, nextLabel, curVol, volTakes, addTake, startVolume, focusNow, todaysNote, saveNote,
-  putSong, removeSong, sweepAudio, layClip,
+  putSong, removeSong, sweepAudio, layClip, cutClips,
 } from './store.js';
 
 const $ = id => document.getElementById(id);
@@ -29,6 +29,7 @@ const installed = () => matchMedia('(display-mode: standalone)').matches || navi
 
 let tab = 'today';
 let mode = 'idle';                       // idle, arming, rec, finishing, working
+let recEnd = Infinity;
 let pos = 0, loop = false, cancelRec = false, recFrom = 0, wantLabel = null, loadingTrack = false;
 let viewVol = null, jmode = null, pickedFile = null, installEvent = null;
 const busy = () => mode !== 'idle';
@@ -56,11 +57,14 @@ function sheet(html, locked = false) {
   fillRanges();
 }
 function closeSheet() {
+  const wasTrim = trimDraft;
+  if (wasTrim) { studioPause(); trimDraft = null; pos = Math.max(range().a, Math.min(pos, range().b)); }
   $('sheet').hidden = $('shade').hidden = true;
   $('sheet').innerHTML = '';
   sheetLocked = false; share = null;
   document.querySelectorAll('.view,nav').forEach(e => { e.inert = false; });
   if (sheetFrom?.isConnected) sheetFrom.focus({ preventScroll: true });
+  if (wasTrim && tab === 'studio') { renderTracks(); renderTransport(); }
 }
 const fillRanges = (root = document) => root.querySelectorAll('input[type=range]').forEach(r => r.style.setProperty('--v', (r.value - r.min) / (r.max - r.min || 1) * 100 + '%'));
 
@@ -123,10 +127,19 @@ const sel = () => track(sess().sel) || sess().tracks[0];
 const kt = () => sess().tracks[0];
 const total = () => Math.max(au.length(sess()), mode === 'rec' ? au.position() || 0 : 0, 0.01);
 
-function bars(t) {
-  const N = 72, tot = total(), out = Array(N).fill(0);
+// The part of the song in use, in seconds from the top of the whole song. All
+// positions are kept that way inside the app; only the screen counts from the trim.
+let trimDraft = null;                    // while the trim sheet is open
+function range() {
+  const full = total(), t = trimDraft || sess().trim;
+  if (!t) return { a: 0, b: full, cut: false };
+  const a = Math.min(t.a, full), b = Math.min(t.b, full);
+  return b - a < 0.5 ? { a: 0, b: full, cut: false } : { a, b, cut: a > 0 || b < full };
+}
+function bars(t, lo = range().a, hi = range().b) {
+  const N = 72, tot = hi - lo, out = Array(N).fill(0);
   for (const c of t.clips) {
-    const at = c.at + (t.nudge || 0) / 1000;
+    const at = c.at + (t.nudge || 0) / 1000 - lo;
     for (let i = 0; i < N; i++) {
       const a = Math.max(i / N * tot, at), b = Math.min((i + 1) / N * tot, at + c.dur);
       if (b <= a) continue;
@@ -146,7 +159,7 @@ function renderTracks() {
     return `<div class="trk${t.id === sess().sel ? ' sel' : ''}${t.mute ? ' muted' : ''}" style="--c:${COLORS[t.c]}">
 <div class="meta"><button class="pick" data-act="pick" data-id="${t.id}" aria-pressed="${t.id === sess().sel}"><span class="nm">${esc(t.name)}</span><span class="sub">${sub}</span></button>
 <button class="mute${t.mute ? ' on' : ''}" data-act="mute" data-id="${t.id}" aria-pressed="${t.mute}" aria-label="Mute ${esc(t.name)}">${t.mute ? 'Muted' : 'Mute'}</button></div>
-<div class="lane${has || rec ? ' full' : ''}" data-act="pick" data-id="${t.id}">${rec ? '<em>Recording...</em>' : has ? bars(t) : `<em>${empty}</em>`}</div></div>`;
+<div class="lane${total() > 0.5 && (has || t.kind === 'v') ? ' full' : ''}" data-act="pick" data-id="${t.id}">${rec ? '<em>Recording...</em>' : has ? bars(t) : `<em>${empty}</em>`}</div></div>`;
   }).join('') + (sess().tracks.length < 7 ? '<button class="add" data-act="addTrack">+ Add vocal track</button>' : '');
   paintPos();
 }
@@ -172,22 +185,26 @@ function renderTransport() {
   $('transport').innerHTML = b('back', 'back', 'Back to start', '', busy()) + b('play', au.isPlaying() && !rec ? 'pause' : 'play', au.isPlaying() && !rec ? 'Pause' : 'Play', '', busy())
     + b('rec', rec ? 'stop' : 'dot', rec ? 'Stop recording' : 'Record', 'go' + (rec ? ' on' : ''), wait) + b('loop', 'loop', 'Loop', 'lp' + (loop ? ' on' : ''), busy());
   $('transport').querySelector('.lp').setAttribute('aria-pressed', loop);
+  $('trimInfo').textContent = range().cut ? `Using ${fmt(range().a)} to ${fmt(range().b)} of the song` : 'Tap a track to pick your spot';
+  if ($('trimPlay')) $('trimPlay').textContent = au.isPlaying() ? 'Stop' : 'Play this part';
   $('saveTake').disabled = busy();
   $('seek').disabled = busy();
   showUpdate();
 }
 function paintPos() {
-  const p = au.position() ?? pos, tot = total();
+  const { a, b } = range(), p = Math.max(0, (scrub?.pos ?? au.position() ?? pos) - a), tot = b - a;
   $('tracks').style.setProperty('--p', Math.min(1, p / tot));
-  $('clock').textContent = mode === 'rec' ? 'REC ' + fmt(p - recFrom) : fmt(p) + (tot > 0.5 ? ' / ' + fmt(tot) : '');
+  $('trimBox')?.style.setProperty('--p', Math.min(1, (p + a) / total()));
+  $('clock').textContent = mode === 'rec' ? 'REC ' + fmt(p + a - recFrom) : fmt(p) + (tot > 0.5 ? ' / ' + fmt(tot) : '');
   $('clock').classList.toggle('rec', mode === 'rec');
   const s = $('seek');
-  if (document.activeElement !== s || au.isPlaying()) { s.max = Math.max(1, tot); s.value = p; s.setAttribute('aria-valuetext', fmt(p)); fillRanges(s.parentNode); }
+  { s.max = Math.max(1, tot); s.value = p; s.setAttribute('aria-valuetext', fmt(p)); fillRanges(s.parentNode); }
 }
 function renderStudio() {
   $('v-studio').innerHTML = `
 <div class="st-head"><div><div class="small">Studio</div><h2>${esc(songTitle())}</h2></div><div class="clock" id="clock">0:00</div></div>
 <div><input type="range" id="seek" min="0" max="1" step="0.1" value="0" aria-label="Song position"></div>
+<div class="trimrow"><span class="small" id="trimInfo"></span><button class="btn quiet s" data-act="trim">Trim</button></div>
 <div class="tracks" id="tracks"></div>
 <p class="tipline">Wear headphones so the track doesn't bleed into your vocal. Wired is best. Bluetooth adds delay.</p>
 <button class="btn wide" id="saveTake" data-act="saveTake" style="margin-bottom:14px">Save take to playlist</button>
@@ -206,11 +223,11 @@ async function awake(on) {
 let playTry = 0;
 async function studioPlay(from = pos) {
   stopTakes();
-  const len = au.length(sess()), my = ++playTry;
-  if (len < 0.1) { toast('Load a karaoke track or record something first.'); return; }
-  if (from >= len - 0.05) from = 0;
+  const { a, b } = range(), my = ++playTry;
+  if (au.length(sess()) < 0.1) { toast('Load a karaoke track or record something first.'); return; }
+  if (from >= b - 0.05 || from < a) from = a;
   try {
-    const p = au.play(sess(), from);
+    const p = au.play(sess(), from, b);
     await p;
     if (my !== playTry || tab !== 'studio' || busy()) { au.stopLive(); return; }
     awake(true); renderTransport(); nextTick();
@@ -228,11 +245,10 @@ function tick() {
   const p = au.position();
   if (p == null) return;
   if (mode === 'rec') {
-    const end = kt().clips.length && recFrom < kt().clips[0].dur - 0.5 ? kt().clips[0].dur : au.MAX_LEN;
-    if (p >= end) { stopRec(); return; }
-  } else if (p >= au.length(sess())) {
-    au.stopLive(); pos = 0;
-    if (loop) { studioPlay(0); return; }
+    if (p >= recEnd) { stopRec(); return; }
+  } else if (p >= range().b) {
+    au.stopLive(); pos = range().a;
+    if (loop) { studioPlay(pos); return; }
     awake(false); renderTransport(); paintPos();
     return;
   }
@@ -243,12 +259,14 @@ async function startRec() {
   stopTakes(); playTry++;
   if (au.isPlaying()) pos = au.stopLive();
   if (sel().kind === 'k') { sess().sel = 'v1'; renderTracks(); renderFx(); }
-  const from = kt().clips.length && pos >= kt().clips[0].dur - 0.5 ? 0 : pos;
+  const r = range(), track1 = kt().clips.length > 0;
+  const from = pos < r.a || (track1 && pos >= r.b - 0.5) ? r.a : pos;
+  recEnd = track1 ? r.b : au.MAX_LEN;
   mode = 'arming'; cancelRec = false; renderTransport();
   try {
     awake(true);
     const ok = await au.record(sess(), sel().id, from, {
-      measured: S.settings.delay,
+      to: recEnd, measured: S.settings.delay,
       onCount: n => { $('count').hidden = false; $('count').innerHTML = `<b>${n}</b><span>Tap to cancel</span>`; },
       cancelled: () => cancelRec,
       onLost: () => { if (mode === 'rec') stopRec(); else cancelRec = true; },
@@ -266,14 +284,16 @@ async function startRec() {
 async function stopRec() {
   if (mode !== 'rec') return;
   mode = 'finishing'; renderTransport();
-  const t = sel(), fromTop = recFrom < 0.5;
+  const t = sel(), top = sess().trim?.a || 0, bottom = sess().trim?.b ?? Infinity, fromTop = recFrom < top + 0.5;
   try {
     const r = await au.stopRecord('st-' + uid());
     if (!r) toast('That was too short to keep.');
     else {
       if (t.clips.length) t.undo = t.clips;
-      // From the top is a fresh take. From the middle only replaces that stretch.
-      t.clips = fromTop ? [r.clip] : layClip(t.clips, r.clip);
+      // From the top is a fresh take of the part in use. From the middle only
+      // replaces that stretch. Anything outside the trim is left alone.
+      t.clips = layClip(fromTop ? cutClips(t.clips, top, bottom) : t.clips, r.clip);
+      if (sess().trim && !kt().clips.length) sess().trim.b = Math.max(bottom, r.clip.at + r.clip.dur);
       await saveSession();
       toast(r.quiet ? "We could barely hear you. Check that your mic isn't covered, then try again." : 'Got it. Have a listen, or save the take.');
       sweepAudio().catch(() => {});
@@ -287,6 +307,7 @@ async function useKaraoke(file, clear) {
   try {
     const clip = await au.loadKaraoke(file, 'st-' + uid());
     Object.assign(kt(), { file: file.name, clips: [clip] });
+    delete sess().trim;
     if (clear) sess().tracks.forEach(t => { if (t.kind === 'v') { t.clips = []; delete t.undo; t.nudge = 0; } });
     await saveSession();
     sweepAudio().catch(() => {});
@@ -300,14 +321,100 @@ async function useKaraoke(file, clear) {
   loadingTrack = false; mode = 'idle'; renderStudio();
 }
 
+/* ---------- picking a spot by touch ---------- */
+let scrub = null;
+let resume = false;                      // was playing when the slider was grabbed
+const spot = (s, x) => { const { a, b } = range(); return a + Math.max(0, Math.min(1, (x - s.box.left) / s.box.width)) * (b - a); };
+document.addEventListener('pointerdown', e => {
+  const lane = e.target.closest?.('.lane.full');
+  if (!lane || !e.isPrimary || busy()) return;
+  scrub = { id: e.pointerId, x: e.clientX, box: lane.getBoundingClientRect(), pos: null };
+});
+document.addEventListener('pointermove', e => {
+  if (scrub?.id !== e.pointerId) return;
+  if (scrub.pos == null && Math.abs(e.clientX - scrub.x) < 6) return;
+  scrub.pos = spot(scrub, e.clientX); paintPos();
+});
+document.addEventListener('pointerup', e => {
+  if (scrub?.id !== e.pointerId) return;
+  const p = spot(scrub, e.clientX);
+  scrub = null; goTo(p);
+});
+// The phone took over the touch to scroll the page: leave the spot where it was.
+document.addEventListener('pointercancel', e => { if (scrub?.id === e.pointerId) { scrub = null; paintPos(); } });
+function goTo(p) { pos = p; if (au.isPlaying()) studioPlay(p); else paintPos(); }
+// iPhones ignore a tap on a slider unless it hits the knob, so do it for them.
+document.addEventListener('click', e => {
+  const r = e.target;
+  if (r.type !== 'range' || r.disabled || !e.clientX) return;
+  const box = r.getBoundingClientRect(), f = Math.max(0, Math.min(1, (e.clientX - box.left - 12) / (box.width - 24)));
+  r.value = +r.min + f * (r.max - r.min);
+  for (const ev of ['input', 'change']) r.dispatchEvent(new Event(ev, { bubbles: true }));
+});
+
+/* ---------- trim ---------- */
+const MIN_TRIM = 2;
+const tenths = s => { const t = Math.round(s * 10); return Math.floor(t / 600) + ':' + String(Math.floor(t / 10) % 60).padStart(2, '0') + '.' + t % 10; };
+function trimSheet() {
+  studioPause();
+  const full = au.length(sess());
+  if (full < MIN_TRIM + 0.5) { toast('Load a karaoke track or record something first.'); return; }
+  const { a, b } = range();
+  trimDraft = { a, b };
+  const v = sess().tracks.filter(t => t.kind === 'v' && t.clips.length && !t.mute);
+  const lane = t => `<div class="lane" style="--c:${COLORS[t.c]}">${bars(t, 0, full)}</div>`;
+  const step = (k, name) => `<div class="step"><span class="small">${name}</span><div><button class="pb" data-act="trimStep" data-k="${k}" data-d="-0.5" aria-label="${name} half a second earlier">&minus;</button><b id="trim-${k}"></b><button class="pb" data-act="trimStep" data-k="${k}" data-d="0.5" aria-label="${name} half a second later">+</button></div></div>`;
+  sheet(`<h3>Trim</h3><p>Drag the gold handles around the part you want. You'll play, record and save just that part.</p>
+<div class="trimbox" id="trimBox">${kt().clips.length ? lane(kt()) : ''}${v.slice(0, 2).map(lane).join('')}
+<i class="off l"></i><i class="off r"></i><i class="head"></i>${['a', 'b'].map(k => `<div class="grip" data-grip="${k}" role="slider" tabindex="0" aria-label="${k === 'a' ? 'Start' : 'End'}" aria-valuemin="0" aria-valuemax="${Math.round(full)}"></div>`).join('')}</div>
+<div class="steps">${step('a', 'Start')}${step('b', 'End')}</div>
+<div class="acts"><button class="btn quiet s" id="trimPlay" data-act="trimPlay">Play this part</button>${v.length ? '<button class="btn quiet s" data-act="trimFit">Fit to my singing</button>' : ''}<button class="btn quiet s" data-act="trimAll">Whole song</button></div>
+<p class="small" style="margin:12px 0 0">Nothing is erased. Come back and pick Whole song any time.</p>
+<div class="stack"><button class="btn" data-act="trimDone">Use this part</button><button class="btn quiet" data-act="close">Cancel</button></div>`);
+  paintTrim();
+}
+function setTrim(k, v) {
+  const full = au.length(sess()), d = trimDraft;
+  if (au.isPlaying()) studioPause();
+  if (k === 'a') d.a = Math.max(0, Math.min(v, d.b - MIN_TRIM)); else d.b = Math.min(full, Math.max(v, d.a + MIN_TRIM));
+  pos = d.a; paintTrim();
+}
+function paintTrim() {
+  const full = au.length(sess()), x = $('trimBox');
+  x.style.setProperty('--a', trimDraft.a / full); x.style.setProperty('--b', trimDraft.b / full); x.style.setProperty('--p', trimDraft.a / full);
+  for (const k of ['a', 'b']) {
+    $('trim-' + k).textContent = tenths(trimDraft[k]);
+    const g = x.querySelector(`[data-grip=${k}]`);
+    g.setAttribute('aria-valuenow', Math.round(trimDraft[k])); g.setAttribute('aria-valuetext', tenths(trimDraft[k]));
+  }
+}
+let grip = null;
+document.addEventListener('pointerdown', e => {
+  const g = e.target.closest?.('.grip');
+  if (!g || !e.isPrimary) return;
+  const k = g.dataset.grip, box = $('trimBox').getBoundingClientRect(), full = au.length(sess());
+  // Remember where on the handle the finger landed, so it doesn't jump.
+  grip = { id: e.pointerId, k, box, full, off: e.clientX - box.left - trimDraft[k] / full * box.width };
+  g.setPointerCapture(e.pointerId);
+});
+document.addEventListener('pointermove', e => { if (grip?.id === e.pointerId && trimDraft) setTrim(grip.k, (e.clientX - grip.off - grip.box.left) / grip.box.width * grip.full); });
+for (const ev of ['pointerup', 'pointercancel']) document.addEventListener(ev, e => { if (grip?.id === e.pointerId) grip = null; });
+document.addEventListener('keydown', e => {
+  const k = e.target.dataset?.grip, d = { ArrowLeft: -0.5, ArrowDown: -0.5, ArrowRight: 0.5, ArrowUp: 0.5 }[e.key];
+  if (k && d) { e.preventDefault(); setTrim(k, trimDraft[k] + d); }
+});
+
 /* ---------- saving a take ---------- */
 function saveTakeSheet() {
   studioPause();
   const ok = sess().tracks.some(t => t.kind === 'v' && !t.mute && t.clips.length);
   if (!ok) { toast(sess().tracks.some(t => t.kind === 'v' && t.clips.length) ? 'Your vocals are muted. Unmute one first.' : 'Record a vocal first, then save it.'); return; }
+  const cover = au.mixRange(sess());
+  if (!cover) { toast("There's no vocal in the part you trimmed to. Record there, or change the trim."); return; }
   const lab = wantLabel || nextLabel(), done = takesOn(dayKey()).map(t => t.label);
   sheet(`<h3>Save this take</h3><p>Which one is it today?</p><div class="chips" role="group">${LABELS.map(l => `<button class="chip${l === lab ? ' on' : ''}" data-act="label" data-label="${l}" aria-pressed="${l === lab}">${l}</button>`).join('')}</div>
-<p class="small" id="labNote">${labelNote(lab, done)}</p><div class="stack"><button class="btn" data-act="doSave">Save take</button><button class="btn quiet" data-act="close">Not yet</button></div>`);
+<p class="small" id="labNote">${labelNote(lab, done)}</p><p class="small">It will be ${fmt(cover.to - cover.from)} long. Extra music at the start or end? Trim it off first.</p>
+<div class="stack"><button class="btn" data-act="doSave">Save take</button><button class="btn quiet" data-act="trim">Trim first</button><button class="btn quiet" data-act="close">Not yet</button></div>`);
 }
 const labelNote = (l, done) => (done.includes(l) ? `You already have one of these today. This adds another and keeps both.` : 'It goes in your Progress Playlist with your effects mixed in.');
 async function doSave() {
@@ -595,7 +702,7 @@ const A = {
     renderTracks(); renderFx();
     try { await saveSession(); await sweepAudio(); } catch (e) { sorry(e, "That change didn't save."); }
   },
-  back() { const was = au.isPlaying(); studioPause(); pos = 0; paintPos(); if (was) studioPlay(0); },
+  back() { const was = au.isPlaying(); studioPause(); pos = range().a; paintPos(); if (was) studioPlay(pos); },
   play() { if (au.isPlaying()) studioPause(); else studioPlay(); },
   loop() { loop = !loop; renderTransport(); },
   rec() { if (mode === 'rec') stopRec(); else if (mode === 'idle') startRec(); },
@@ -603,6 +710,23 @@ const A = {
   keepVocals() { closeSheet(); useKaraoke(pickedFile, false); },
   dropVocals() { closeSheet(); useKaraoke(pickedFile, true); },
   saveTake: saveTakeSheet,
+  trim: trimSheet,
+  trimStep: d => setTrim(d.k, trimDraft[d.k] + +d.d),
+  trimPlay() { if (au.isPlaying()) { studioPause(); paintTrim(); } else studioPlay(trimDraft.a); },
+  trimAll() { studioPause(); trimDraft = { a: 0, b: au.length(sess()) }; pos = 0; paintTrim(); },
+  trimFit() {
+    const s = au.sungRange(sess());
+    if (!s) { toast("We couldn't find any singing to fit to."); return; }
+    studioPause();
+    const full = au.length(sess()), a = Math.max(0, s.a - 1), b = Math.min(full, Math.max(s.b + 1.5, a + MIN_TRIM));
+    trimDraft = { a: Math.min(a, b - MIN_TRIM), b }; pos = trimDraft.a; paintTrim();
+  },
+  async trimDone() {
+    const { a, b } = trimDraft, full = au.length(sess());
+    if (a < 0.05 && b > full - 0.05) delete sess().trim; else sess().trim = { a, b };
+    pos = a; closeSheet();
+    try { await saveSession(); toast(sess().trim ? `Trimmed to ${fmt(b - a)}.` : 'Back to the whole song.'); } catch (e) { sorry(e, "The trim didn't save. Try again."); }
+  },
   label(d, el) {
     $('sheet').querySelectorAll('.chip').forEach(c => { c.classList.toggle('on', c === el); c.setAttribute('aria-pressed', c === el); });
     $('labNote').textContent = labelNote(d.label, takesOn(dayKey()).map(t => t.label));
@@ -680,14 +804,14 @@ document.addEventListener('input', e => {
     $('o-' + k).textContent = k === 'nudge' ? nudgeText(+t.value) : t.value;
     au.applyFx(sess());
   } else if (t.dataset.j) editDraft(jmode, t.dataset.j, t.value);
-  else if (t.id === 'seek') { studioPause(); pos = +t.value; $('tracks').style.setProperty('--p', pos / total()); $('clock').textContent = fmt(pos) + ' / ' + fmt(total()); } else if (t.dataset.scrub !== undefined) t.dataset.drag = 1;
+  else if (t.id === 'seek') { if (au.isPlaying()) { studioPause(); resume = true; } pos = range().a + +t.value; paintPos(); } else if (t.dataset.scrub !== undefined) t.dataset.drag = 1;
 });
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.dataset.fx) {
     saveSession().catch(() => {});
     if (t.dataset.fx === 'nudge') { renderTracks(); if (au.isPlaying()) { const p = au.position(); studioPlay(p); } }
-  } else if (t.id === 'focusText') {     // also saved when they tap away without pressing Save
+  } else if (t.id === 'seek') { pos = range().a + +t.value; paintPos(); if (resume) studioPlay(pos); resume = false; } else if (t.id === 'focusText') {     // also saved when they tap away without pressing Save
     if (t.value.trim()) saveFocus(t.value.trim()).catch(err => sorry(err, "That didn't save. Try again."));
   } else if (t.dataset.scrub !== undefined) { player.currentTime = +t.value; delete t.dataset.drag; } else if (t.id === 'file') {
     pickedFile = t.files[0]; t.value = '';

@@ -158,3 +158,24 @@ nav button.on{color:var(--mint)}
 .count span{font-size:15px;color:var(--txt)}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+/* picking a spot, trim */
+.lane.full{touch-action:pan-y}
+.lane.full::after{width:3px;margin-left:-1.5px;border-radius:2px;box-shadow:0 0 0 1px #0008}
+.trimrow{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:0 0 10px}
+.trimbox{--a:0;--b:1;--p:0;position:relative;display:grid;gap:4px;margin:26px 14px 10px;user-select:none;-webkit-user-select:none}
+.trimbox .lane{min-height:54px;border-radius:0;cursor:default}
+.trimbox i{position:absolute;top:0;bottom:0;pointer-events:none}
+.trimbox .off{background:#0a2018d0}
+.trimbox .l{left:0;width:calc(var(--a) * 100%)}
+.trimbox .r{right:0;width:calc((1 - var(--b)) * 100%)}
+.trimbox .head{left:calc(var(--p) * 100%);width:2px;background:#fff}
+.grip{position:absolute;top:-10px;bottom:-10px;width:44px;margin-left:-22px;touch-action:none;cursor:ew-resize;border-radius:10px}
+.grip[data-grip=a]{left:calc(var(--a) * 100%);margin-left:-36px}
+.grip[data-grip=b]{left:calc(var(--b) * 100%);margin-left:-8px}
+.grip::before{content:"";position:absolute;top:0;bottom:0;width:14px;background:linear-gradient(var(--ongold),var(--ongold)) center/2px 22px no-repeat var(--gold)}
+.grip[data-grip=a]::before{right:8px;border-radius:8px 0 0 8px}
+.grip[data-grip=b]::before{left:8px;border-radius:0 8px 8px 0}
+.steps{display:flex;justify-content:space-between;gap:10px;margin-top:20px}
+.step>div{display:flex;align-items:center;gap:8px}
+.step b{font-variant-numeric:tabular-nums;min-width:52px;text-align:center}
+.step .pb{font-size:22px;line-height:1}
