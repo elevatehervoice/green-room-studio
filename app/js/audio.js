@@ -45,6 +45,29 @@ function peaksOf(b) {
   const mx = Math.max(...out.slice(0, 20000), 0.0001);
   return out.map(v => Math.round(v / mx * 100));
 }
+// Phone mics record at wildly different levels, and karaoke files vary too, so
+// every clip is brought to a set loudness. It goes by the loud stretches of
+// singing, not the single highest peak: one bump or breath pop would otherwise
+// hold the whole vocal down.
+const TARGET = { k: 0.13, v: 0.17 }, MAX_BOOST = 40;
+function loudness(b, from, dur) {
+  const d = b.getChannelData(0), sr = b.sampleRate, win = Math.floor(sr * 0.05), w = [];
+  for (let i = Math.floor(from * sr), end = Math.min(d.length, (from + dur) * sr) - win; i < end; i += win) {
+    let sum = 0;
+    for (let j = i; j < i + win; j += 2) sum += d[j] * d[j];
+    w.push(Math.sqrt(sum * 2 / win));
+  }
+  if (!w.length) return 0;
+  w.sort((x, y) => x - y);
+  const top = w[Math.floor(w.length * 0.9)], sung = w.filter(v => v > top * 0.25 && v <= top * 1.5);
+  return Math.sqrt(sung.reduce((n, v) => n + v * v, 0) / (sung.length || 1));
+}
+function levelClip(clip, kind, b) {
+  const l = loudness(b, clip.from, clip.dur);
+  clip.gain = l < 0.0005 ? 1 : Math.max(0.2, Math.min(kind === 'v' ? MAX_BOOST : 6, TARGET[kind] / l));
+  clip.lv = 2;                           // which leveling this gain came from
+  return l;
+}
 export const clipsOf = s => s.tracks.flatMap(t => t.clips);
 export async function ensureBuffers(session) {
   const need = new Set(clipsOf(session).map(c => c.audioId));
@@ -56,6 +79,8 @@ export async function ensureBuffers(session) {
     const b = await decode(rec.data);
     buffers.set(id, rec.mono ? toMono(b) : b);
   }
+  // Recordings from before leveling existed get it now.
+  for (const t of session.tracks) for (const c of t.clips) if (c.lv !== 2) levelClip(c, t.kind, buffers.get(c.audioId));
 }
 export async function loadKaraoke(file, audioId) {
   const data = await file.arrayBuffer();
@@ -63,7 +88,9 @@ export async function loadKaraoke(file, audioId) {
   if (b.duration > MAX_LEN) throw Object.assign(new Error('long'), { tooLong: true });
   await db.put('audio', { id: audioId, type: file.type, data });
   buffers.set(audioId, b);
-  return { audioId, at: 0, from: 0, dur: b.duration, gain: 1, pk: peaksOf(b) };
+  const clip = { audioId, at: 0, from: 0, dur: b.duration, gain: 1, pk: peaksOf(b) };
+  levelClip(clip, 'k', b);
+  return clip;
 }
 
 /* ---------- the mixer (same one for live playback and the final mix) ---------- */
@@ -86,7 +113,7 @@ function setTrack(n, t, now) {
   set(n.lp.frequency, radio ? 3500 : 20000);
 }
 // Keeps loud mixes from distorting. It adds about 6 ms, so the delay check goes through one too.
-const LIMITER_DELAY = 0.006;
+const LIMITER_DELAY = 0.006, SQUASH_DELAY = 0.006;
 function limiter(c) {
   const lim = c.createDynamicsCompressor();
   lim.threshold.value = -3; lim.knee.value = 2; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.15;
@@ -104,7 +131,13 @@ function mixer(c, session) {
   for (const t of session.tracks) {
     const n = { in: c.createGain(), hp: c.createBiquadFilter(), lp: c.createBiquadFilter(), wet: c.createGain(), eg: c.createGain() };
     n.hp.type = 'highpass'; n.lp.type = 'lowpass';
-    n.in.connect(n.hp); n.hp.connect(n.lp);
+    n.hp.connect(n.lp);
+    if (t.kind === 'v') {                // evens out loud and soft singing so words don't get lost
+      const sq = n.sq = c.createDynamicsCompressor();
+      sq.threshold.value = -20; sq.knee.value = 10; sq.ratio.value = 3; sq.attack.value = 0.005; sq.release.value = 0.2;
+      sq.connect(n.in);
+    }
+    n.in.connect(n.hp);
     n.lp.connect(master); n.lp.connect(n.wet); n.wet.connect(conv); n.lp.connect(n.eg); n.eg.connect(dl);
     setTrack(n, t);
     tracks.set(t.id, n);
@@ -117,14 +150,15 @@ function schedule(c, mx, session, when, from, to, skipId) {
     for (const clip of t.clips) {
       const buf = buffers.get(clip.audioId);
       if (!buf) continue;
-      const at = clip.at + (t.nudge || 0) / 1000, s = Math.max(from, at), e = Math.min(to, at + clip.dur);
+      // vocals start a hair early to make up for the time their compressor takes
+      const at = clip.at + (t.nudge || 0) / 1000 - (t.kind === 'v' ? SQUASH_DELAY : 0), s = Math.max(from, at), e = Math.min(to, at + clip.dur);
       if (e - s < 0.02) continue;
       const src = c.createBufferSource(), g = c.createGain(), t0 = when + s - from, t1 = t0 + e - s;
       src.buffer = buf;
       // tiny fades so joins don't click
       g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(clip.gain, t0 + 0.005);
       g.gain.setValueAtTime(clip.gain, t1 - 0.005); g.gain.linearRampToValueAtTime(0, t1);
-      src.connect(g); g.connect(mx.tracks.get(t.id).in);
+      src.connect(g); g.connect(mx.tracks.get(t.id).sq || mx.tracks.get(t.id).in);
       src.start(t0, clip.from + s - at, e - s);
       mx.sources.push(src);
     }
@@ -264,17 +298,12 @@ export async function stopRecord(audioId) {
   const lead = Math.max(0, r.markPos + (start - cap.mark) + lat);
   const dur = Math.min(r.buf.duration - lead, sung);
   if (!(dur > 0.3)) return null;
-  const d = r.buf.getChannelData(0), sr = r.buf.sampleRate;
-  let peak = 0;
-  for (let i = Math.floor(lead * sr), e = Math.floor((lead + dur) * sr); i < e; i++) { const v = Math.abs(d[i]); if (v > peak) peak = v; }
   await db.put('audio', { id: audioId, type: r.type, data: r.data, mono: true });
   buffers.set(audioId, r.buf);
   // Peaks are taken past the marker beep, so quiet singing still shows.
   const body = Math.floor(lead * PEAK_RATE), pk = peaksOf(ctxSlice(r.buf, lead));
-  return {
-    quiet: peak < 0.02,
-    clip: { audioId, at: from, from: lead, dur, gain: peak < 0.02 ? 1 : Math.max(1, Math.min(6, 0.8 / peak)), pk: [...Array(body).fill(0), ...pk] },
-  };
+  const clip = { audioId, at: from, from: lead, dur, gain: 1, pk: [...Array(body).fill(0), ...pk] };
+  return { quiet: levelClip(clip, 'v', r.buf) < 0.0015, clip };
 }
 function ctxSlice(b, from) {
   const s = Math.floor(from * b.sampleRate), d = b.getChannelData(0).subarray(s);
@@ -299,7 +328,7 @@ export async function measureDelay() {
     const s = Math.floor((r.markPos + first + i * gap - cap.mark) * sr), e = Math.min(d.length, s + Math.floor(0.6 * sr));
     let pk = 0, sum = 0;
     for (let j = s; j < e; j++) { const v = Math.abs(d[j]); sum += v; if (v > pk) pk = v; }
-    if (pk < 0.005 || pk < 8 * sum / (e - s)) continue;      // no clear click over the room noise
+    if (pk < 0.002 || pk < 8 * sum / (e - s)) continue;      // no clear click over the room noise
     let j = s;
     while (Math.abs(d[j]) < pk * 0.35) j++;
     found.push((j - s) / sr);

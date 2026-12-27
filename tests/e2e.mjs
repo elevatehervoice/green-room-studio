@@ -135,8 +135,8 @@ try {
   await pg.click('.trk:nth-child(2) .mute'); ok(await pg.isVisible('.trk:nth-child(2).muted'), 'mute');
   await act('saveTake').click(); ok((await pg.textContent('#toast')).includes('muted'), 'explains muted vocals');
   await pg.click('.trk:nth-child(2) .mute');
-  await act('addTrack').click(); ok(await pg.locator('.trk').count() === 4, 'add a vocal track');
-  await act('removeTrack').click(); await pg.waitForTimeout(200); ok(await pg.locator('.trk').count() === 3, 'remove it again');
+  await act('addTrack').click(); ok(await pg.locator('.trk').count() === 3, 'add a vocal track');
+  await act('removeTrack').click(); await pg.waitForTimeout(200); ok(await pg.locator('.trk').count() === 2, 'remove it again');
   await act('back').click(); await act('play').click(); await pg.waitForTimeout(1200);
   ok(/^0:0[1-9]/.test(await pg.textContent('#clock')), 'plays'); await act('play').click();
   await act('loop').click(); await pg.$eval('#seek', e => { e.value = 6; e.dispatchEvent(new Event('input', { bubbles: true })); });
@@ -196,6 +196,17 @@ try {
   await pg.click('.seg [data-mode=sat]'); await pg.fill('#j-q5', 'Breathing before the bridge'); await shot('10-journal-sat'); await act('saveNote').click();
   await pg.waitForFunction(() => document.querySelectorAll('.je').length === 2);
   ok((await pg.textContent('.focus')).includes('Breathing before'), 'focus shows on Journal'); await toastGone(); await pg.click('.seg [data-mode=day]'); await shot('11-journal');
+
+  // focus lives on Today too
+  await nav('today'); ok((await pg.textContent('#focusCard')).includes('Breathing before'), 'check-in focus shows on Today');
+  await act('editFocus').click(); await pg.fill('#focusText', 'Open vowels'); await act('saveFocus').click(); await pg.waitForSelector('[data-act=editFocus]');
+  await nav('journal'); ok((await pg.textContent('.focus')).includes('Open vowels'), 'focus set on Today shows on Journal');
+  await nav('today'); await act('editFocus').click(); await pg.fill('#focusText', 'Breathing before verse two'); await nav('songs');
+  await nav('today'); ok((await pg.textContent('#focusCard')).includes('verse two'), 'focus is kept even without pressing Save');
+
+  // a phone from the first release, with the old Harmony track
+  await pg.evaluate(() => new Promise(r => { const q = indexedDB.open('greenroom-studio'); q.onsuccess = () => { const t = q.result.transaction('kv', 'readwrite'), s = t.objectStore('kv'); s.get('session').onsuccess = e => { const v = e.target.result; v.value.tracks.splice(2, 0, { id: 'v2', kind: 'v', name: 'Harmony', c: 2, vol: 60, rev: 20, echo: 5, preset: 'Bedroom', mute: false, nudge: 0, clips: [] }); v.value.sel = 'v2'; s.put(v); }; t.oncomplete = () => { q.result.close(); r(); }; }; }));
+  await pg.reload(); await nav('studio'); ok(await pg.locator('.trk').count() === 2 && await pg.isVisible('.trk.sel:nth-child(2)'), 'unused Harmony track goes away, lead vocal stays');
 
   // songs
   await nav('songs'); await pg.fill('#newSong', 'At Last'); await pg.press('#newSong', 'Enter'); await pg.waitForSelector('.song');

@@ -1,7 +1,7 @@
 // Keeps the app working offline. It only ever touches its own app files:
 // takes and notes are in IndexedDB, and nothing here can reach them.
 // The next two lines are written by tools/stamp.mjs. Don't edit them by hand.
-const VERSION = '0bbb8ccf446c';
+const VERSION = '2e6bcdc2a5fd';
 const FILES = ["css/app.css","fonts/dm-sans-ext.woff2","fonts/dm-sans.woff2","fonts/sora-ext.woff2","fonts/sora.woff2","icons/apple-touch-icon.png","icons/icon-192.png","icons/icon-512.png","icons/icon-maskable-512.png","./","js/audio.js","js/config.js","js/db.js","js/guide.js","js/main.js","js/mp3-worker.js","js/share.js","js/store.js","manifest.webmanifest","vendor/lame.js"];
 
 const PREFIX = 'greenroom-studio-app-', CACHE = PREFIX + VERSION;

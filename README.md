@@ -50,7 +50,7 @@ Do this on one iPhone and one Android.
 | `app/sw.js` | Offline and updates |
 
 - Try it: `node tools/serve.mjs`, then open http://localhost:8080
-- Test it: `node tests/e2e.mjs` (needs Playwright, ffmpeg and Python)
+- Test it: `node tests/e2e.mjs`, and `node tests/level.mjs` for recording volume (needs Playwright, ffmpeg and Python)
 - **Changing stored data:** add a migration to the end of the list in `db.js`. Never rename or remove a database, store or key, and never edit a migration that has shipped.
 
 **How vocals line up:** a short beep the singer never hears is mixed into each recording at a known moment. Finding it afterward shows exactly when the recording began. The phone's own delay is then taken off: measured by Fix recording delay, or estimated if they haven't run it.

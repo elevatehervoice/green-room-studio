@@ -9,7 +9,6 @@ export const newSession = () => ({
   tracks: [
     { id: 'k', kind: 'k', name: 'Karaoke track', c: 0, vol: 80, rev: 0, echo: 0, preset: 'Clean', mute: false, file: '', clips: [] },
     { id: 'v1', kind: 'v', name: 'Lead vocal', c: 1, vol: 85, rev: 20, echo: 5, preset: 'Bedroom', mute: false, nudge: 0, clips: [] },
-    { id: 'v2', kind: 'v', name: 'Harmony', c: 2, vol: 60, rev: 20, echo: 5, preset: 'Bedroom', mute: false, nudge: 0, clips: [] },
   ],
 });
 
@@ -17,6 +16,7 @@ export const S = {
   settings: { key: 'settings', name: '', welcomed: false, delay: null },
   session: newSession(),
   drafts: { key: 'drafts', day: null, sat: null },
+  focus: null,
   takes: [], notes: [], songs: [], volumes: [],
 };
 
@@ -25,7 +25,14 @@ export async function load() {
   const k = Object.fromEntries(kv.map(x => [x.key, x]));
   Object.assign(S.settings, k.settings);
   Object.assign(S.drafts, k.drafts);
+  S.focus = k.focus || null;
   if (k.session) S.session = k.session.value;
+  // Early versions started with a Harmony track. Drop it if unused, keep it if it was sung on.
+  const h = S.session.tracks.find(t => t.id === 'v2');
+  if (h && !h.clips.length && !h.undo?.length) {
+    S.session.tracks = S.session.tracks.filter(t => t !== h);
+    if (S.session.sel === 'v2') S.session.sel = 'v1';
+  } else if (h?.name === 'Harmony') h.name = 'Vocal 2';
   S.takes = takes.sort((a, b) => b.at - a.at);
   S.notes = notes.sort((a, b) => b.at - a.at);
   S.songs = songs.sort((a, b) => a.at - b.at);
@@ -106,13 +113,21 @@ export const SATQ = [
   ['q1', 'What got better this week?'], ['q2', 'What kept tripping me up?'], ['q3', 'What did I hear in my take?'],
   ['q4', 'What feedback did I get in class, and what felt true about it?'], ['q5', 'My one focus for next week'],
   ['q6', 'Do I need a lesson on something? Which skill?'], ['q7', "One thing I'm proud of this week"]];
-export const focusNow = () => S.notes.find(n => n.type === 'sat' && n.a.q5)?.a.q5 || '';
+// The week's focus can be set on Today or in the Saturday check-in. Newest wins.
+export async function saveFocus(text) {
+  const f = { key: 'focus', text, at: Date.now() };
+  await db.put('kv', f);
+  S.focus = f;
+}
+export const focusNow = () => S.focus ? S.focus.text : S.notes.find(n => n.type === 'sat' && n.a.q5)?.a.q5 || '';
 // One daily note and one check-in per day. Saving again the same day updates it.
 export const todaysNote = type => S.notes.find(n => n.id === type + '-' + dayKey());
 export async function saveNote(type, a, day = dayKey()) {
   const id = type + '-' + day;
+  const was = S.notes.find(n => n.id === id)?.a.q5;
   const note = { id, type, day, at: S.notes.find(n => n.id === id)?.at || Date.now(), a };
   await db.put('notes', note);
+  if (type === 'sat' && a.q5 && a.q5 !== was) await saveFocus(a.q5);
   S.notes = [note, ...S.notes.filter(n => n.id !== id)].sort((x, y) => y.at - x.at);
   S.drafts[type] = null;
   await saveDrafts();

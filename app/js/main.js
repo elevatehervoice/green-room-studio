@@ -5,7 +5,7 @@ import * as au from './audio.js';
 import * as sh from './share.js';
 import {
   S, LABELS, DAYQ, SATQ, FEEL, GROUPS, uid, load, saveSettings, saveDrafts, saveSession, dayKey, dayName, addDays,
-  streak, longestStreak, takesOn, nextLabel, curVol, volTakes, addTake, startVolume, focusNow, todaysNote, saveNote,
+  saveFocus, streak, longestStreak, takesOn, nextLabel, curVol, volTakes, addTake, startVolume, focusNow, todaysNote, saveNote,
   putSong, removeSong, sweepAudio, layClip,
 } from './store.js';
 
@@ -79,7 +79,7 @@ function sorry(e, fallback) {
 /* ---------- today ---------- */
 function renderToday() {
   const days = S.takes.map(t => t.day), n = streak(days), done = takesOn(dayKey());
-  const note = todaysNote('day'), focus = focusNow();
+  const note = todaysNote('day');
   const miles = [['1', 'First take', S.takes.length > 0], ['7', '7-day streak', longestStreak(days) >= 7],
     ['25', '25 takes', S.takes.length >= 25], ['SC', 'Showcase ready', S.songs.some(s => s.g === 0)]];
   $('v-today').innerHTML = `
@@ -88,15 +88,21 @@ function renderToday() {
 ${installCard()}
 <div class="card"><h3>${n} day streak</h3><div class="streak" aria-hidden="true">${Array.from({ length: 7 }, (_, i) => `<i class="${i < n ? 'y' : ''}"></i>`).join('')}</div>
 <p class="note">${n && !done.length ? 'Record a take today to keep it going.' : done.length ? "You've got today covered." : 'Record one take a day to start a streak.'}</p></div>
+<div class="card" id="focusCard">${focusCard()}</div>
 <div class="card"><h3>Today's takes</h3>${LABELS.map(l => {
     const t = done.find(x => x.label === l);
     return `<div class="row"><span class="dot${t ? ' y' : ''}"></span><div class="grow"><b>${l}</b><div class="small">${t ? 'Recorded ' + clockTime(t.at) : 'Not yet'}</div></div>
 ${t ? `<button class="btn quiet s" data-act="listen" data-id="${t.id}" aria-label="Listen to ${l}">Listen</button>` : `<button class="btn s" data-act="recordLabel" data-label="${l}" aria-label="Record ${l}">Record</button>`}</div>`;
   }).join('')}</div>
 <div class="card"><h3>Practice journal</h3>
-<div class="row"><span class="dot${note ? ' y' : ''}"></span><div class="grow"><b>Today's note</b><div class="small">${note ? 'Done' : '2 minutes after you practice'}</div></div><button class="btn ${note ? 'quiet ' : ''}s" data-act="journal" data-mode="day">${note ? 'View' : 'Write'}</button></div>
-<div class="row"><div class="grow"><b>This week's focus</b><div class="small">${focus ? esc(focus) : 'Set one in your Saturday check-in'}</div></div></div></div>
+<div class="row"><span class="dot${note ? ' y' : ''}"></span><div class="grow"><b>Today's note</b><div class="small">${note ? 'Done' : '2 minutes after you practice'}</div></div><button class="btn ${note ? 'quiet ' : ''}s" data-act="journal" data-mode="day">${note ? 'View' : 'Write'}</button></div></div>
 <div class="card"><h3>Milestones</h3><div class="badges">${miles.map(m => `<div class="${m[2] ? '' : 'off'}"><b aria-hidden="true">${m[2] ? '&#10003;' : m[0]}</b>${m[1]}<span class="vh">${m[2] ? ', done' : ', not yet'}</span></div>`).join('')}</div></div>`;
+}
+function focusCard(edit = false) {
+  const f = focusNow();
+  return `<h3>This week's focus</h3>` + (f && !edit
+    ? `<div class="row"><b class="grow">${esc(f)}</b><button class="btn quiet s" data-act="editFocus" aria-label="Change this week's focus">Change</button></div>`
+    : `<textarea id="focusText" maxlength="200" rows="2" aria-label="This week's focus" placeholder="One thing to work on this week">${esc(f)}</textarea><button class="btn s" data-act="saveFocus" style="margin-top:10px">Save focus</button>`);
 }
 const IOS_STEPS = '<ol><li>Open this page in Safari.</li><li>Tap the Share button (the square with an arrow).</li><li>Tap <b>Add to Home Screen</b>, then Add.</li><li>Open Green Room from your home screen.</li></ol>';
 function installCard() {
@@ -156,7 +162,7 @@ ${slider('vol', 'Volume', t.vol)}${slider('rev', 'Reverb', t.rev)}${slider('echo
 ${v ? slider('nudge', 'Timing', t.nudge || 0, -300, 300, nudgeText(t.nudge || 0)) + '<p class="note">Vocal sounds late? Slide timing left. Early? Slide right.</p>' : ''}
 <div class="acts">${v ? `${t.undo ? '<button class="btn quiet s" data-act="undo">Switch to previous recording</button>' : ''}
 <button class="btn quiet s" data-act="delay">Fix recording delay</button>
-${!['v1', 'v2'].includes(t.id) ? '<button class="btn quiet s" data-act="removeTrack">Remove track</button>' : t.clips.length ? '<button class="btn quiet s" data-act="clearTrack">Clear this vocal</button>' : ''}`
+${t.id !== 'v1' ? '<button class="btn quiet s" data-act="removeTrack">Remove track</button>' : t.clips.length ? '<button class="btn quiet s" data-act="clearTrack">Clear this vocal</button>' : ''}`
     : `<button class="btn quiet s" data-act="loadTrack">${t.file ? 'Change track' : 'Load track'}</button>`}</div>`;
   fillRanges($('fx'));
 }
@@ -471,7 +477,7 @@ function renderJournal() {
   $('v-journal').innerHTML = `
 <div class="top"><span class="brand">Practice journal</span><span class="small">Private to you</span></div>
 <h2>Journal</h2>
-<div class="focus">${f ? `This week's focus<b>${esc(f)}</b>` : "Do your Saturday check-in to set this week's focus."}</div>
+<div class="focus">${f ? `This week's focus<b>${esc(f)}</b>` : "No focus yet. Set one on Today or in your Saturday check-in."}</div>
 <div class="seg"><button data-act="jmode" data-mode="day" class="${day ? 'on' : ''}" aria-pressed="${day}">Daily note</button><button data-act="jmode" data-mode="sat" class="${day ? '' : 'on'}" aria-pressed="${!day}">Saturday check-in</button></div>
 <div class="card">${day ? `<h3>${editing ? dayName(editing) + "'s note" : 'Today, 2 minutes'}</h3>${DAYQ.map(ta).join('')}<span class="lab">How my voice felt</span><div class="chips" style="margin:6px 0 0">${FEEL.map(x => `<button class="chip${a.felt === x ? ' on' : ''}" data-act="feel" data-v="${x}" aria-pressed="${a.felt === x}">${x}</button>`).join('')}</div>`
     : `<h3>Saturday check-in, 10 to 15 minutes</h3><p class="small">Listen to one take from this week first.</p><button class="btn quiet s" data-act="go" data-tab="playlist" style="margin-top:8px">Open my playlist</button>${SATQ.map(ta).join('')}`}
@@ -558,6 +564,12 @@ const A = {
   recordLabel(d) { wantLabel = d.label; go('studio'); toast(`Ready for your ${d.label.toLowerCase()}. Hit the gold button when you are.`); },
   listen(d) { viewVol = S.takes.find(t => t.id === d.id).volId; go('playlist'); if (now?.id !== d.id || player.paused) playTake(d.id); },
   journal(d) { jmode = d.mode; go('journal'); },
+  editFocus() { $('focusCard').innerHTML = focusCard(true); const t = $('focusText'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); },
+  async saveFocus() {
+    const v = $('focusText').value.trim();
+    if (!v && !focusNow()) { toast('Write your focus first.'); return; }
+    try { await saveFocus(v); $('focusCard').innerHTML = focusCard(); toast(v ? 'Focus set for the week.' : 'Focus cleared.'); } catch (e) { sorry(e, "That didn't save. Try again."); }
+  },
   // studio
   pick(d) {
     sess().sel = d.id; saveSession().catch(() => {}); renderTracks(); renderFx();
@@ -566,10 +578,10 @@ const A = {
   mute(d) { const t = track(d.id); t.mute = !t.mute; au.applyFx(sess()); saveSession().catch(() => {}); renderTracks(); },
   addTrack() {
     const used = sess().tracks.map(t => t.name);
-    let n = 3; while (used.includes('Vocal ' + n)) n++;
-    const t = { id: uid(), kind: 'v', name: 'Vocal ' + n, c: 3 + (n - 3) % 2, vol: 70, rev: 20, echo: 5, preset: 'Bedroom', mute: false, nudge: 0, clips: [] };
+    let n = 2; while (used.includes('Vocal ' + n)) n++;
+    const t = { id: uid(), kind: 'v', name: 'Vocal ' + n, c: 2 + (n - 2) % 3, vol: 70, rev: 20, echo: 5, preset: 'Bedroom', mute: false, nudge: 0, clips: [] };
     studioPause(); sess().tracks.push(t); sess().sel = t.id; saveSession().catch(() => {}); renderTracks(); renderFx();
-    toast('New vocal track added. Hit record to add a harmony or ad-libs.');
+    toast('New vocal track added. Hit record to sing on it.');
   },
   loadTrack: () => $('file').click(),
   preset(d) { Object.assign(sel(), au.PRESETS[d.p], { preset: d.p }); au.applyFx(sess()); saveSession().catch(() => {}); renderFx(); },
@@ -579,7 +591,7 @@ const A = {
   async doClear() {
     closeSheet(); studioPause();
     const t = sel();
-    if (['v1', 'v2'].includes(t.id)) { t.clips = []; delete t.undo; } else { sess().tracks = sess().tracks.filter(x => x !== t); sess().sel = 'v1'; }
+    if (t.id === 'v1') { t.clips = []; delete t.undo; } else { sess().tracks = sess().tracks.filter(x => x !== t); sess().sel = 'v1'; }
     renderTracks(); renderFx();
     try { await saveSession(); await sweepAudio(); } catch (e) { sorry(e, "That change didn't save."); }
   },
@@ -675,6 +687,8 @@ document.addEventListener('change', e => {
   if (t.dataset.fx) {
     saveSession().catch(() => {});
     if (t.dataset.fx === 'nudge') { renderTracks(); if (au.isPlaying()) { const p = au.position(); studioPlay(p); } }
+  } else if (t.id === 'focusText') {     // also saved when they tap away without pressing Save
+    if (t.value.trim()) saveFocus(t.value.trim()).catch(err => sorry(err, "That didn't save. Try again."));
   } else if (t.dataset.scrub !== undefined) { player.currentTime = +t.value; delete t.dataset.drag; } else if (t.id === 'file') {
     pickedFile = t.files[0]; t.value = '';
     if (!pickedFile || busy()) return;
@@ -704,10 +718,10 @@ document.addEventListener('visibilitychange', () => {
     return;
   }
   swReg?.update().catch(() => {});
-  if (day !== dayKey()) { day = dayKey(); if (tab === 'today' || tab === 'playlist') VIEWS[tab](); }
+  if (day !== dayKey()) { day = dayKey(); if ((tab === 'today' && !typing()) || tab === 'playlist') VIEWS[tab](); }
 });
 addEventListener('pagehide', flushDrafts);
-addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; if (tab === 'today' && $('sheet').hidden) renderToday(); });
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; if (tab === 'today' && $('sheet').hidden && !typing()) renderToday(); });
 
 let swReg = null, reloading = false;
 const typing = () => /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName) && document.activeElement.type !== 'range';
