@@ -287,8 +287,8 @@ try {
   ok(await pg.evaluate(() => document.getElementById('book').scrollLeft > 0), 'the next button turns the page sideways'); await shot('13b-guide-page2');
   await pg.click('.pg >> nth=1'); await pg.waitForSelector('.zoom'); await shot('13c-guide-zoom'); await pg.click('[data-book=unzoom]');
   ok(await pg.locator('.zoom').count() === 0, 'tapping a page shows it bigger, and Close puts it back');
-  ok((await pg.getAttribute('a.pdf', 'href')).endsWith('.pdf') && (await pg.request.get(new URL(await pg.getAttribute('a.pdf', 'href'), pg.url()).href)).ok(), 'the PDF link opens the guidebook');
-  ok(!GB_LINK || ((await pg.getAttribute('.bookways a >> nth=1', 'href')) === GB_LINK && !GB_LINK.includes('/edit')), 'the view-online link is there and is never an edit link');
+  ok((await pg.request.get(new URL('guidebook/guidebook.pdf', pg.url()).href)).ok() && await pg.locator('[data-book=pdf]').count() === 1, 'the PDF is there with a button to save it');
+  ok(!GB_LINK || ((await pg.getAttribute('.bookways a', 'href')) === GB_LINK && !GB_LINK.includes('/edit')), 'the view-online link is there and is never an edit link');
   await nav('today'); await shot('14-today');
   ok((await pg.textContent('#v-today')).includes('Breathing before') && await pg.locator('.badges > div:not(.off)').count() === 2 && (await pg.textContent('.mirror')).includes('1 day streak') && await pg.locator('.mirror .bulbs .y').count() === 1, 'Today shows focus, streak and milestones');
   await pg.locator('.badges').scrollIntoViewIfNeeded(); await shot('15-today-end');

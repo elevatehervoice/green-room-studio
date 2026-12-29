@@ -6,7 +6,31 @@ import { GUIDEBOOK_PAGES, GUIDEBOOK_PDF, GUIDEBOOK_LINK } from './config.js';
 const KEY = 'grs-guide-page';
 const pad = n => String(n).padStart(2, '0');
 const src = n => `guidebook/page-${pad(n)}.webp`;
-let book, raf = 0;
+let book, raf = 0, pdfFile = null;
+const phone = () => matchMedia('(pointer: coarse)').matches;
+const appMode = () => navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+
+// The PDF is read ahead of time, because phones only open the share sheet
+// straight from a tap. On a phone it goes to the share sheet (Save to Files,
+// Books, Print), so the app is never left showing a PDF with no way back.
+function readPdf() {
+  if (pdfFile || !phone()) return;
+  fetch(GUIDEBOOK_PDF).then(r => r.ok ? r.blob() : null).then(b => {
+    if (b) pdfFile = new File([b], 'The Green Room Frequency Guidebook.pdf', { type: 'application/pdf' });
+  }).catch(() => {});
+}
+function openPdf() {
+  try {
+    if (pdfFile && navigator.canShare?.({ files: [pdfFile] })) {
+      navigator.share({ files: [pdfFile], title: 'The Green Room Frequency Guidebook' }).catch(() => {});
+      return;
+    }
+  } catch { /* fall through */ }
+  const a = document.createElement('a');
+  a.href = GUIDEBOOK_PDF;
+  if (appMode()) a.download = 'The Green Room Frequency Guidebook.pdf'; else { a.target = '_blank'; a.rel = 'noopener'; }
+  document.body.append(a); a.click(); a.remove();
+}
 
 export function bookHTML() {
   const pages = Array.from({ length: GUIDEBOOK_PAGES }, (_, i) =>
@@ -16,7 +40,7 @@ export function bookHTML() {
 <span class="small" id="pgNum" aria-live="polite">Page 1 of ${GUIDEBOOK_PAGES}</span>
 <button class="pb" data-book="next" aria-label="Next page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 16.6 10 18l6-6-6-6-1.4 1.4 4.6 4.6z"/></svg></button></div>
 <p class="small booktip">Swipe to turn the page. Tap a page to see it bigger.</p>
-<div class="card final"><h3>Open it another way</h3><p class="small">${GUIDEBOOK_LINK ? 'Open the whole guidebook as a PDF to save or print it, or view it online in Canva.' : 'Opens the whole guidebook as a PDF, so you can save it to your phone or print it.'}</p><div class="bookways"><a class="btn s pdf" href="${GUIDEBOOK_PDF}" target="_blank" rel="noopener">Open as a PDF</a>${GUIDEBOOK_LINK ? `<a class="btn s quiet pdf" href="${GUIDEBOOK_LINK}" target="_blank" rel="noopener noreferrer">View online</a>` : ''}</div></div>`;
+<div class="card final"><h3>Open it another way</h3><p class="small">${GUIDEBOOK_LINK ? 'Save the whole guidebook to your phone or print it, or view it online in Canva.' : 'Save the whole guidebook to your phone or print it.'}</p><div class="bookways"><button class="btn s pdf" data-book="pdf">Save or print the PDF</button>${GUIDEBOOK_LINK ? `<a class="btn s quiet pdf" href="${GUIDEBOOK_LINK}" target="_blank" rel="noopener noreferrer">View online</a>` : ''}</div></div>`;
 }
 
 const width = () => book.clientWidth;
@@ -40,6 +64,7 @@ function paint() {
 export function startBook() {
   book = document.getElementById('book');
   if (!book) return;
+  readPdf();
   book.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(paint); }, { passive: true });
   addEventListener('resize', () => { const n = current(); requestAnimationFrame(() => { turn(n, false); paint(); }); });
   let saved = 1;
@@ -63,9 +88,14 @@ function turn(n, smooth = true) {
 function zoom(n) {
   const z = document.createElement('div');
   z.className = 'zoom'; z.setAttribute('role', 'dialog'); z.setAttribute('aria-modal', 'true'); z.setAttribute('aria-label', `Page ${n}, bigger`);
-  z.innerHTML = `<div class="zoomin"><img src="${src(n)}" alt="Page ${n} of the guidebook"></div><button class="btn s zoomx" data-book="unzoom">Close</button>`;
+  z.innerHTML = `<div class="zoombar"><span class="small">Page ${n} &middot; tap the page to zoom</span><button class="btn s zoomx" data-book="unzoom">Close</button></div>
+<div class="zoomin"><img src="${src(n)}" alt="Page ${n} of the guidebook" data-book="zoomtoggle"></div>`;
   document.getElementById('app').append(z);
   z.querySelector('.zoomx').focus();
+}
+function unzoom() {
+  document.querySelector('.zoom')?.remove();
+  book?.querySelector(`[data-n="${current()}"]`)?.focus({ preventScroll: true });
 }
 
 document.addEventListener('click', e => {
@@ -75,11 +105,13 @@ document.addEventListener('click', e => {
   if (k === 'prev') turn(current() - 1);
   else if (k === 'next') turn(current() + 1);
   else if (k === 'zoom') zoom(+el.dataset.n);
-  else if (k === 'unzoom') { el.closest('.zoom').remove(); book?.querySelector(`[data-n="${current()}"]`)?.focus({ preventScroll: true }); }
+  else if (k === 'unzoom') unzoom();
+  else if (k === 'zoomtoggle') el.classList.toggle('big');
+  else if (k === 'pdf') openPdf();
 });
 document.addEventListener('keydown', e => {
   const z = document.querySelector('.zoom');
-  if (z && e.key === 'Escape') { z.remove(); return; }
+  if (z && e.key === 'Escape') { unzoom(); return; }
   if (!book || !book.closest('.view.on') || z || e.target.closest('input,textarea')) return;
   if (e.key === 'ArrowLeft') turn(current() - 1);
   else if (e.key === 'ArrowRight') turn(current() + 1);
