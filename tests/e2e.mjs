@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
+const { GUIDEBOOK_LINK: GB_LINK } = await import('../app/js/config.js');
 
 const PART = process.env.PART;
 if (!PART) {
@@ -287,6 +288,7 @@ try {
   await pg.click('.pg >> nth=1'); await pg.waitForSelector('.zoom'); await shot('13c-guide-zoom'); await pg.click('[data-book=unzoom]');
   ok(await pg.locator('.zoom').count() === 0, 'tapping a page shows it bigger, and Close puts it back');
   ok((await pg.getAttribute('a.pdf', 'href')).endsWith('.pdf') && (await pg.request.get(new URL(await pg.getAttribute('a.pdf', 'href'), pg.url()).href)).ok(), 'the PDF link opens the guidebook');
+  ok(!GB_LINK || ((await pg.getAttribute('.bookways a >> nth=1', 'href')) === GB_LINK && !GB_LINK.includes('/edit')), 'the view-online link is there and is never an edit link');
   await nav('today'); await shot('14-today');
   ok((await pg.textContent('#v-today')).includes('Breathing before') && await pg.locator('.badges > div:not(.off)').count() === 2 && (await pg.textContent('.mirror')).includes('1 day streak') && await pg.locator('.mirror .bulbs .y').count() === 1, 'Today shows focus, streak and milestones');
   await pg.locator('.badges').scrollIntoViewIfNeeded(); await shot('15-today-end');

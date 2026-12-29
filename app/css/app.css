@@ -269,3 +269,4 @@ a.btn{display:grid;place-items:center;text-decoration:none}
 .zoomin{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;touch-action:pan-x pan-y pinch-zoom;padding:calc(10px + env(safe-area-inset-top)) 10px 10px}
 .zoomin img{display:block;width:200%;max-width:none;height:auto;border-radius:6px}
 .zoomx{position:absolute;right:calc(14px + env(safe-area-inset-right));bottom:calc(16px + env(safe-area-inset-bottom));box-shadow:0 6px 18px #0009}
+.bookways{display:flex;flex-wrap:wrap;gap:8px}.bookways .pdf{margin-top:10px}

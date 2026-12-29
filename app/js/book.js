@@ -1,7 +1,7 @@
 // The finished guidebook, shown as pages you swipe through sideways like a book.
 // Page pictures live in app/guidebook and are made from the PDF with
 // tools/guidebook.sh. Which page they were on is remembered on this phone.
-import { GUIDEBOOK_PAGES, GUIDEBOOK_PDF } from './config.js';
+import { GUIDEBOOK_PAGES, GUIDEBOOK_PDF, GUIDEBOOK_LINK } from './config.js';
 
 const KEY = 'grs-guide-page';
 const pad = n => String(n).padStart(2, '0');
@@ -16,7 +16,7 @@ export function bookHTML() {
 <span class="small" id="pgNum" aria-live="polite">Page 1 of ${GUIDEBOOK_PAGES}</span>
 <button class="pb" data-book="next" aria-label="Next page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 16.6 10 18l6-6-6-6-1.4 1.4 4.6 4.6z"/></svg></button></div>
 <p class="small booktip">Swipe to turn the page. Tap a page to see it bigger.</p>
-<div class="card final"><h3>Open it another way</h3><p class="small">Opens the whole guidebook as a PDF, so you can save it to your phone or print it.</p><a class="btn s pdf" href="${GUIDEBOOK_PDF}" target="_blank" rel="noopener">Open as a PDF</a></div>`;
+<div class="card final"><h3>Open it another way</h3><p class="small">${GUIDEBOOK_LINK ? 'Open the whole guidebook as a PDF to save or print it, or view it online in Canva.' : 'Opens the whole guidebook as a PDF, so you can save it to your phone or print it.'}</p><div class="bookways"><a class="btn s pdf" href="${GUIDEBOOK_PDF}" target="_blank" rel="noopener">Open as a PDF</a>${GUIDEBOOK_LINK ? `<a class="btn s quiet pdf" href="${GUIDEBOOK_LINK}" target="_blank" rel="noopener noreferrer">View online</a>` : ''}</div></div>`;
 }
 
 const width = () => book.clientWidth;
