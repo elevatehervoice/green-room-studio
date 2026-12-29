@@ -16,8 +16,12 @@ After that, any change you make on GitHub goes live by itself.
 ### Netlify or Cloudflare Pages
 Sign in to a free account and drag in the `app` folder. If you change anything, run `node tools/stamp.mjs` before uploading again, or phones won't notice the update.
 
-## Add the finished guidebook
-Open `app/js/config.js` and either paste a link into `GUIDEBOOK_URL`, or put the PDF next to `index.html` and write its file name there. The title is in the same file. A PDF is saved on each phone to work offline, so keep it under about 10 MB. A link needs internet.
+## The guidebook
+The Guide tab shows the guidebook as pages singers swipe through sideways, like a book, with a button to open the whole PDF. The pages and the PDF are in `app/guidebook` and are saved on each phone, so they work offline.
+
+To swap in a new version, run `sh tools/guidebook.sh path/to/guidebook.pdf`, then set `GUIDEBOOK_PAGES` in `app/js/config.js` to the page count it prints. The title is in the same file. Keep the PDF under about 10 MB.
+
+Anyone with the app's link can open the guidebook. There are no logins.
 
 ## Tell your singers
 - Tapping the link in Telegram may open it inside Telegram. Open it in **Safari** (iPhone) or **Chrome** (Android) instead.
@@ -45,6 +49,7 @@ Do this on one iPhone and one Android.
 | File | What it does |
 | --- | --- |
 | `app/js/main.js` | Screens and taps |
+| `app/js/book.js` | The guidebook pages in the Guide tab |
 | `app/js/audio.js` | Playback, effects, recording, delay correction, mixing |
 | `app/js/mp3-worker.js` | Makes the MP3 in the background |
 | `app/js/share.js` | Covers, MP3 tags, zip, share sheet |

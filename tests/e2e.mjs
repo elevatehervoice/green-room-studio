@@ -280,7 +280,13 @@ try {
   await pg.fill('#newSong', 'Golden'); await pg.press('#newSong', 'Enter'); await pg.waitForFunction(() => document.querySelectorAll('.song').length === 2);
   await pg.click('.song >> nth=0'); await pg.click('[data-g="0"]'); await shot('12-songs');
   ok((await pg.textContent('.grp >> nth=0')).includes('At Last'), 'tap a song to move it');
-  await nav('guide'); await shot('13-guide');
+  await nav('guide'); await pg.waitForFunction(() => [...document.querySelectorAll('.pg img')].slice(0, 2).every(i => i.complete && i.naturalWidth)); await shot('13-guide');
+  ok(await pg.locator('.pg').count() > 1 && (await pg.textContent('#pgNum')).startsWith('Page 1 of'), 'the guidebook shows its pages');
+  await pg.click('[data-book=next]'); await pg.waitForFunction(() => document.getElementById('pgNum').textContent.startsWith('Page 2 '));
+  ok(await pg.evaluate(() => document.getElementById('book').scrollLeft > 0), 'the next button turns the page sideways'); await shot('13b-guide-page2');
+  await pg.click('.pg >> nth=1'); await pg.waitForSelector('.zoom'); await shot('13c-guide-zoom'); await pg.click('[data-book=unzoom]');
+  ok(await pg.locator('.zoom').count() === 0, 'tapping a page shows it bigger, and Close puts it back');
+  ok((await pg.getAttribute('a.pdf', 'href')).endsWith('.pdf') && (await pg.request.get(new URL(await pg.getAttribute('a.pdf', 'href'), pg.url()).href)).ok(), 'the PDF link opens the guidebook');
   await nav('today'); await shot('14-today');
   ok((await pg.textContent('#v-today')).includes('Breathing before') && await pg.locator('.badges > div:not(.off)').count() === 2 && (await pg.textContent('.mirror')).includes('1 day streak') && await pg.locator('.mirror .bulbs .y').count() === 1, 'Today shows focus, streak and milestones');
   await pg.locator('.badges').scrollIntoViewIfNeeded(); await shot('15-today-end');

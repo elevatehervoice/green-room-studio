@@ -1,5 +1,5 @@
-import { GUIDEBOOK_URL, GUIDEBOOK_TITLE } from './config.js';
-import { GUIDE } from './guide.js';
+import { GUIDEBOOK_TITLE } from './config.js';
+import { bookHTML, startBook, showBook } from './book.js';
 import * as db from './db.js';
 import * as au from './audio.js';
 import * as sh from './share.js';
@@ -722,9 +722,9 @@ ${GROUPS.map((h, g) => `<div class="grp g${g}"><h3>${h}</h3>${S.songs.filter(s =
 <form class="addsong" id="addSong"><input type="text" id="newSong" maxlength="80" placeholder="Add a song" aria-label="Song name" autocomplete="off" enterkeyhint="done" value="${esc(typed)}"><button class="btn" type="submit">Add</button></form>`;
 }
 function renderGuide() {
-  if ($('v-guide').childElementCount) return;
-  $('v-guide').innerHTML = `<div class="top"><span class="brand">Guidebook</span></div><h2>${esc(GUIDEBOOK_TITLE)}</h2>
-${GUIDEBOOK_URL ? `<div class="card final"><h3>Your guidebook</h3><button class="btn s" data-act="guidebook">Open the guidebook</button></div>` : '<div class="card final"><h3>The full guidebook is on its way</h3><p class="small">It will open from right here. Until then, this is the draft.</p></div>'}${GUIDE}`;
+  if ($('v-guide').childElementCount) { showBook(); return; }
+  $('v-guide').innerHTML = `<div class="top"><span class="brand">Guidebook</span></div><h2 class="gbt">${esc(GUIDEBOOK_TITLE)}</h2>${bookHTML()}`;
+  startBook();
 }
 
 /* ---------- moving around ---------- */
@@ -890,7 +890,6 @@ const A = {
   },
   async moveSong(d) { const s = S.songs.find(x => x.id === d.id); s.g = +d.g; closeSheet(); renderSongs(); try { await putSong(s); } catch (e) { sorry(e, "That didn't save. Try again."); } },
   async dropSong(d) { closeSheet(); try { await removeSong(d.id); } catch (e) { sorry(e, "That didn't save. Try again."); } renderSongs(); },
-  guidebook: () => window.open(GUIDEBOOK_URL, '_blank', 'noopener'),
   async update() {
     if (busy() || typing()) return;
     await flushDrafts();
