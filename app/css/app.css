@@ -272,3 +272,6 @@ a.btn{display:grid;place-items:center;text-decoration:none}
 .zoomin img{display:block;width:100%;max-width:none;height:auto;border-radius:6px;cursor:zoom-in}
 .zoomin img.big{width:200%;cursor:zoom-out}
 .bookways{display:flex;flex-wrap:wrap;gap:8px}.bookways .pdf{margin-top:10px}
+
+/* slow gold specks drifting over the app; they never catch a tap */
+.drift{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1;mix-blend-mode:screen}

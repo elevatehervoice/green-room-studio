@@ -31,3 +31,44 @@ export function shower(n = 44) {
 
 // Lipstick notes, borrowed from the guidebook. A new one each day, or tap the mirror for another.
 export const NOTES = ['feeling over perfect', 'let it be messy', 'the rough ones are the proof', 'consistent beats perfect', "notice, don't judge", 'your voice, nobody else\'s', 'cracks and all', 'somebody needs to hear you'];
+
+
+// Slow gold specks drifting up behind everything, like the Green Room Frequency site.
+// They stop while you record or play, so the phone keeps all its attention on the audio.
+export function drift(quiet) {
+  if (calm()) return;
+  const box = document.getElementById('app'); if (!box) return;
+  const cv = document.createElement('canvas'); cv.className = 'drift'; cv.setAttribute('aria-hidden', 'true');
+  box.append(cv);
+  const cx = cv.getContext('2d'); let W = 0, H = 0, dots = [], shown = true;
+  const make = () => ({ x: rnd(0, W), y: rnd(0, H), r: rnd(.6, 2), vy: rnd(.08, .28), sw: rnd(0, 6.28), tw: rnd(0, 6.28) });
+  const size = () => {
+    const d = Math.min(devicePixelRatio || 1, 2), b = box.getBoundingClientRect(); W = b.width; H = b.height;
+    cv.width = W * d; cv.height = H * d; cx.setTransform(d, 0, 0, d, 0, 0); dots = Array.from({ length: 14 }, make);
+  };
+  size(); addEventListener('resize', size);
+  (function frame() {
+    const hush = quiet() || document.hidden;
+    if (hush) { if (shown) { cx.clearRect(0, 0, W, H); shown = false; } }
+    else {
+      shown = true; cx.clearRect(0, 0, W, H);
+      for (const p of dots) {
+        p.y -= p.vy; p.sw += .01; p.tw += .03;
+        if (p.y < -10) { p.y = H + 10; p.x = rnd(0, W); }
+        const x = p.x + Math.sin(p.sw) * 12, a = .2 + .4 * (.5 + .5 * Math.sin(p.tw));
+        const g = cx.createRadialGradient(x, p.y, 0, x, p.y, p.r * 4);
+        g.addColorStop(0, `rgba(255,240,194,${a})`); g.addColorStop(.35, `rgba(243,198,74,${a * .5})`); g.addColorStop(1, 'rgba(243,198,74,0)');
+        cx.fillStyle = g; cx.beginPath(); cx.arc(x, p.y, p.r * 4, 0, 6.283); cx.fill();
+      }
+    }
+    requestAnimationFrame(frame);
+  })();
+}
+
+// Each screen's pieces drift up into place when you open it.
+export function rise(view) {
+  if (calm() || !view || !view.animate) return;
+  [...view.children].slice(0, 10).forEach((e, i) => e.animate(
+    [{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }],
+    { duration: 480, delay: i * 55, easing: 'cubic-bezier(.2,.7,.2,1)', fill: 'backwards' }));
+}

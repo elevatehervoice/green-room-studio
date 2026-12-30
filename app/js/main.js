@@ -3,7 +3,7 @@ import { bookHTML, startBook, showBook } from './book.js';
 import * as db from './db.js';
 import * as au from './audio.js';
 import * as sh from './share.js';
-import { twinkles, burst, shower, NOTES } from './sparkle.js';
+import { twinkles, burst, shower, NOTES, drift, rise } from './sparkle.js';
 import {
   S, LABELS, DAYQ, SATQ, FEEL, GROUPS, uid, load, saveSettings, saveDrafts, saveSession, dayKey, dayName, addDays,
   saveFocus, streak, longestStreak, takesOn, nextLabel, curVol, volTakes, addTake, renameTake, startVolume, focusNow, todaysNote, saveNote,
@@ -738,7 +738,7 @@ function go(t) {
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + t));
   document.querySelectorAll('nav button').forEach(b => { const on = b.dataset.tab === t; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   $('v-' + t).scrollTop = 0;
-  if (!same) $('v-' + t).focus({ preventScroll: true });
+  if (!same) { $('v-' + t).focus({ preventScroll: true }); rise($('v-' + t)); }
 }
 const askPersist = () => navigator.storage?.persist?.().catch(() => {});
 
@@ -1023,5 +1023,6 @@ async function startWorker() {
   }
   sweepAudio().catch(() => {});
   go('today');
+  drift(() => busy() || au.isPlaying());
   if (!S.settings.welcomed) welcome();
 })();
