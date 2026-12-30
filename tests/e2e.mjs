@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
-const { GUIDEBOOK_LINK: GB_LINK } = await import('../app/js/config.js');
+const { GUIDEBOOK_LINK: GB_LINK, GUIDEBOOK_PAGES: GB_PAGES } = await import('../app/js/config.js');
 
 const PART = process.env.PART;
 if (!PART) {
@@ -285,6 +285,8 @@ try {
   ok(await pg.locator('.pg').count() > 1 && (await pg.textContent('#pgNum')).startsWith('Page 1 of'), 'the guidebook shows its pages');
   await pg.click('[data-book=next]'); await pg.waitForFunction(() => document.getElementById('pgNum').textContent.startsWith('Page 2 '));
   ok(await pg.evaluate(() => document.getElementById('book').scrollLeft > 0), 'the next button turns the page sideways'); await shot('13b-guide-page2');
+  const pics = (await (await import('node:fs/promises')).readdir(new URL('../app/guidebook/', import.meta.url))).filter(f => /^page-\d+\.webp$/.test(f)).length;
+  ok(pics === GB_PAGES, `the page count matches the page pictures (${pics})`);
   await pg.click('.pg >> nth=1'); await pg.waitForSelector('.zoom'); await shot('13c-guide-zoom'); await pg.click('[data-book=unzoom]');
   ok(await pg.locator('.zoom').count() === 0, 'tapping a page shows it bigger, and Close puts it back');
   ok((await pg.request.get(new URL('guidebook/guidebook.pdf', pg.url()).href)).ok() && await pg.locator('[data-book=pdf]').count() === 1, 'the PDF is there with a button to save it');

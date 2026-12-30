@@ -1,8 +1,8 @@
 // Keeps the app working offline. It only ever touches its own app files:
 // takes and notes are in IndexedDB, and nothing here can reach them.
 // The next two lines are written by tools/stamp.mjs. Don't edit them by hand.
-const VERSION = 'a90c8a4aa4b4';
-const FILES = ["css/app.css","fonts/caveat-brush.woff2","fonts/dm-sans-ext.woff2","fonts/dm-sans.woff2","fonts/sora-ext.woff2","fonts/sora.woff2","guidebook/guidebook.pdf","guidebook/page-01.webp","guidebook/page-02.webp","guidebook/page-03.webp","guidebook/page-04.webp","guidebook/page-05.webp","guidebook/page-06.webp","guidebook/page-07.webp","guidebook/page-08.webp","guidebook/page-09.webp","guidebook/page-10.webp","guidebook/page-11.webp","guidebook/page-12.webp","guidebook/page-13.webp","guidebook/page-14.webp","guidebook/page-15.webp","icons/apple-touch-icon.png","icons/icon-192.png","icons/icon-512.png","icons/icon-maskable-512.png","./","js/audio.js","js/book.js","js/config.js","js/db.js","js/main.js","js/mp3-worker.js","js/share.js","js/sparkle.js","js/store.js","manifest.webmanifest","vendor/lame.js"];
+const VERSION = '7a44c58adea9';
+const FILES = ["css/app.css","fonts/caveat-brush.woff2","fonts/dm-sans-ext.woff2","fonts/dm-sans.woff2","fonts/sora-ext.woff2","fonts/sora.woff2","guidebook/guidebook.pdf","guidebook/page-01.webp","guidebook/page-02.webp","guidebook/page-03.webp","guidebook/page-04.webp","guidebook/page-05.webp","guidebook/page-06.webp","guidebook/page-07.webp","guidebook/page-08.webp","guidebook/page-09.webp","guidebook/page-10.webp","guidebook/page-11.webp","guidebook/page-12.webp","guidebook/page-13.webp","guidebook/page-14.webp","guidebook/page-15.webp","guidebook/page-16.webp","icons/apple-touch-icon.png","icons/icon-192.png","icons/icon-512.png","icons/icon-maskable-512.png","./","js/audio.js","js/book.js","js/config.js","js/db.js","js/main.js","js/mp3-worker.js","js/share.js","js/sparkle.js","js/store.js","manifest.webmanifest","vendor/lame.js"];
 
 const PREFIX = 'greenroom-studio-app-', CACHE = PREFIX + VERSION;
 self.addEventListener('install', e => {

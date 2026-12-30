@@ -1,8 +1,8 @@
 // Things the class owner may want to change. Everything else can be left alone.
 
 // The finished guidebook: how many pages it has and where the PDF is.
-// To swap in a new version, see "Add the finished guidebook" in README.md.
-export const GUIDEBOOK_PAGES = 15;
+// To swap in a new version, see "The guidebook" in README.md.
+export const GUIDEBOOK_PAGES = 16;
 export const GUIDEBOOK_PDF = 'guidebook/guidebook.pdf';
 // A view-only link to the guidebook online, like a Canva public view link.
 // Leave it empty to show only the PDF button. Never use an edit link here.
