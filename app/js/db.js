@@ -68,6 +68,8 @@ export const all = store => tx([store], 'readonly', s => s[store].getAll());
 export const keys = store => tx([store], 'readonly', s => s[store].getAllKeys());
 export const put = (store, val) => tx([store], 'readwrite', s => s[store].put(val));
 export const del = (store, id) => tx([store], 'readwrite', s => s[store].delete(id));
+// Several changes at once, all or nothing.
+export const write = (names, fn) => tx(names, 'readwrite', fn);
 export const putMany = obj => tx(Object.keys(obj), 'readwrite', s => {
   for (const [n, list] of Object.entries(obj)) for (const v of list) s[n].put(v);
 });

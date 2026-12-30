@@ -13,10 +13,11 @@ export const newSession = () => ({
 });
 
 export const S = {
-  settings: { key: 'settings', name: '', welcomed: false, delay: null },
+  settings: { key: 'settings', name: '', welcomed: false, delay: null, checkDay: null },
   session: newSession(),
   drafts: { key: 'drafts', day: null, sat: null },
   focus: null,
+  removed: { key: 'removed', n: 0, days: [] },
   takes: [], notes: [], songs: [], volumes: [],
 };
 
@@ -26,6 +27,7 @@ export async function load() {
   Object.assign(S.settings, k.settings);
   Object.assign(S.drafts, k.drafts);
   S.focus = k.focus || null;
+  Object.assign(S.removed, k.removed);
   if (k.session) S.session = k.session.value;
   // Early versions started with a Harmony track. Drop it if unused, keep it if it was sung on.
   const h = S.session.tracks.find(t => t.id === 'v2');
@@ -104,6 +106,17 @@ export async function renameTake(id, name) {
   await db.put('takes', { ...t, name });
   t.name = name;
 }
+// Takes a take off the playlist for good, sound and all. The practice still
+// happened, so its day and count are kept for streaks and milestones.
+export async function removeTake(id) {
+  const t = S.takes.find(x => x.id === id);
+  const removed = { key: 'removed', n: S.removed.n + 1, days: [...new Set([...S.removed.days, t.day])] };
+  await db.write(['takes', 'audio', 'kv'], s => { s.takes.delete(id); s.audio.delete(t.audioId); s.kv.put(removed); });
+  S.removed = removed;
+  S.takes = S.takes.filter(x => x.id !== id);
+}
+export const practiceDays = () => [...S.takes.map(t => t.day), ...S.removed.days];
+export const takeCount = () => S.takes.length + S.removed.n;
 export async function startVolume() {
   const n = curVol().n + 1;
   const v = { id: 'vol' + n, n, at: Date.now(), title: 'Vol ' + n, c: (n - 1) % 5 };
@@ -118,14 +131,15 @@ export const SATQ = [
   ['q1', 'What got better this week?'], ['q2', 'What kept tripping me up?'], ['q3', 'What did I hear in my take?'],
   ['q4', 'What feedback did I get in class, and what felt true about it?'], ['q5', 'My one focus for next week'],
   ['q6', 'Do I need a lesson on something? Which skill?'], ['q7', "One thing I'm proud of this week"]];
-// The week's focus can be set on Today or in the Saturday check-in. Newest wins.
+// The week's focus can be set on Today or in the weekly check-in. Newest wins.
 export async function saveFocus(text) {
   const f = { key: 'focus', text, at: Date.now() };
   await db.put('kv', f);
   S.focus = f;
 }
 export const focusNow = () => S.focus ? S.focus.text : S.notes.find(n => n.type === 'sat' && n.a.q5)?.a.q5 || '';
-// One daily note and one check-in per day. Saving again the same day updates it.
+// Check-ins are stored as 'sat' from when they were always on Saturdays. Keep
+// that name: saved notes use it. One daily note and one check-in per day. Saving again the same day updates it.
 export const todaysNote = type => S.notes.find(n => n.id === type + '-' + dayKey());
 export async function saveNote(type, a, day = dayKey()) {
   const id = type + '-' + day;

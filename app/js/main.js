@@ -6,7 +6,7 @@ import * as sh from './share.js';
 import { twinkles, burst, shower, NOTES, drift, rise } from './sparkle.js';
 import {
   S, LABELS, DAYQ, SATQ, FEEL, GROUPS, uid, load, saveSettings, saveDrafts, saveSession, dayKey, dayName, addDays,
-  saveFocus, streak, longestStreak, takesOn, nextLabel, curVol, volTakes, addTake, renameTake, startVolume, focusNow, todaysNote, saveNote,
+  saveFocus, streak, longestStreak, takesOn, nextLabel, curVol, volTakes, addTake, renameTake, removeTake, practiceDays, takeCount, startVolume, focusNow, todaysNote, saveNote,
   putSong, removeSong, sweepAudio, layClip, cutClips,
 } from './store.js';
 
@@ -84,16 +84,16 @@ function sorry(e, fallback) {
 
 /* ---------- today ---------- */
 function renderToday() {
-  const days = S.takes.map(t => t.day), n = streak(days), done = takesOn(dayKey());
-  const note = todaysNote('day'), next = LABELS.find(l => !done.some(t => t.label === l));
-  const miles = [['1', 'First take', S.takes.length > 0], ['7', '7-day streak', longestStreak(days) >= 7],
-    ['25', '25 takes', S.takes.length >= 25], ['SC', 'Showcase ready', S.songs.some(s => s.g === 0)]];
+  const days = practiceDays(), n = streak(days), done = takesOn(dayKey());
+  const note = todaysNote('day'), checked = todaysNote('sat'), next = LABELS.find(l => !done.some(t => t.label === l));
+  const miles = [['1', 'First take', takeCount() > 0], ['7', '7-day streak', longestStreak(days) >= 7],
+    ['25', '25 takes', takeCount() >= 25], ['SC', 'Showcase ready', S.songs.some(s => s.g === 0)]];
   $('v-today').innerHTML = `
 <div class="stagelight"><div class="top"><span class="brand">The Green Room Frequency</span><button class="link" data-act="settings">Settings</button></div>
 <div class="mirror">${bulbs(n)}<div class="fairy l" aria-hidden="true">${'<i></i>'.repeat(6)}</div><div class="fairy r" aria-hidden="true">${'<i></i>'.repeat(6)}</div>
 <div class="glass" aria-hidden="true"></div>${twinkles()}
 <h2>${S.settings.name ? 'hey ' + esc(S.settings.name) : 'hey there'}</h2>
-<p class="streakline"><b>${n} day streak</b> ${n && !done.length ? 'Record a take today to keep it going.' : done.length ? "You've got today covered." : 'Record one take a day to start a streak.'}</p>
+<p class="streakline"><b>${n} day streak</b> ${n && !days.includes(dayKey()) ? 'Record a take today to keep it going.' : days.includes(dayKey()) ? "You've got today covered." : 'Record one take a day to start a streak.'}</p>
 <p class="lipstick"><span id="lip">${NOTES[lip % NOTES.length]}</span><svg viewBox="0 0 40 34" aria-hidden="true"><path d="M20 31C6 21 2 14 5 8c3-6 12-5 15 2 4-8 14-8 15-1 1 7-6 14-16 21"/></svg></p>
 <div class="onglass" id="focusCard">${focusCard()}</div></div></div>
 ${installCard()}
@@ -103,7 +103,8 @@ ${installCard()}
 ${t ? `<button class="btn quiet s" data-act="listen" data-id="${t.id}" aria-label="Listen to ${l}">Listen</button>` : `<button class="btn s${l === next ? '' : ' quiet'}" data-act="recordLabel" data-label="${l}" aria-label="Record ${l}">Record</button>`}</div>`;
   }).join('')}</section>
 <section class="block"><h3>Practice journal</h3>
-<div class="row"><span class="dot${note ? ' y' : ''}"></span><div class="grow"><b>Today's note</b><div class="small">${note ? 'Done' : '2 minutes after you practice'}</div></div><button class="btn ${note ? 'quiet ' : ''}s" data-act="journal" data-mode="day">${note ? 'View' : 'Write'}</button></div></section>
+<div class="row"><span class="dot${note ? ' y' : ''}"></span><div class="grow"><b>Today's note</b><div class="small">${note ? 'Done' : '2 minutes after you practice'}</div></div><button class="btn ${note ? 'quiet ' : ''}s" data-act="journal" data-mode="day">${note ? 'View' : 'Write'}</button></div>
+${new Date().getDay() === S.settings.checkDay ? `<div class="row"><span class="dot${checked ? ' y' : ''}"></span><div class="grow"><b>Weekly check-in</b><div class="small">${checked ? 'Done' : "It's your check-in day"}</div></div><button class="btn ${checked ? 'quiet ' : ''}s" data-act="journal" data-mode="sat" aria-label="${checked ? 'View' : 'Write'} weekly check-in">${checked ? 'View' : 'Write'}</button></div>` : ''}</section>
 <section class="block"><h3>Milestones</h3><div class="badges">${miles.map(m => `<div class="${m[2] ? '' : 'off'}"><b aria-hidden="true">${m[2] ? '&#10003;' : m[0]}</b>${m[1]}<span class="vh">${m[2] ? ', done' : ', not yet'}</span></div>`).join('')}</div></section>`;
   lit = n;
 }
@@ -488,7 +489,7 @@ function renderTakes() {
   const list = volTakes(vol().id), days = [...new Set(list.map(t => t.day))];
   $('plist').innerHTML = days.map(d => `<div class="day">${dayName(d)}</div>` + list.filter(t => t.day === d).map(t => `
 <div class="take" data-take="${t.id}"><div><button class="pb" data-act="playTake" data-id="${t.id}" data-on="false" aria-label="Play ${t.label}">${svg(ICO.play)}</button>
-<button class="grow named" data-act="rename" data-id="${t.id}" aria-label="Rename ${esc(t.name || t.label)}"><span class="ttl${t.name ? '' : ' none'}">${esc(t.name || '') || 'Add song name'}${svg(ICO.edit)}</span><span class="small"><span class="tag t${LABELS.indexOf(t.label)}">${t.label}</span> ${clockTime(t.at)}</span></button><span class="small len">${fmt(t.dur)}</span>
+<button class="grow named" data-act="rename" data-id="${t.id}" aria-label="Rename or remove ${esc(t.name || t.label)}"><span class="ttl${t.name ? '' : ' none'}">${esc(t.name || '') || 'Add song name'}${svg(ICO.edit)}</span><span class="small"><span class="tag t${LABELS.indexOf(t.label)}">${t.label}</span> ${clockTime(t.at)}</span></button><span class="small len">${fmt(t.dur)}</span>
 <button class="pb bare" data-act="shareTake" data-id="${t.id}" aria-label="Save or share this take">${svg(ICO.share)}</button></div>
 ${now?.id === t.id ? `<input type="range" data-scrub min="0" max="${t.dur}" step="0.1" value="0" aria-label="Position in take">` : ''}</div>`).join('')).join('')
     || '<p class="card">No takes yet. Record one in the Studio and it lands here.</p>';
@@ -501,7 +502,6 @@ function renderPlaylist() {
 <div class="wash" style="--cv:${sh.photoOn(v) ? v.tint : sh.COVERS[v.c][0]}"><div class="top"><span class="brand">Progress Playlist</span><span class="small">Private to you</span></div>
 ${S.volumes.length > 1 ? `<div class="chips">${S.volumes.map(x => `<button class="chip${x.id === v.id ? ' on' : ''}" data-act="vol" data-id="${x.id}" aria-pressed="${x.id === v.id}">${esc(x.title)}</button>`).join('')}</div>` : ''}
 <div class="pl-head">${coverHtml(v)}<div><h2>${esc(v.title)}</h2><span class="small">${n} take${n === 1 ? '' : 's'}</span><button class="btn quiet s" data-act="cover">Design cover</button></div></div></div>
-<p class="note">Don't delete your takes. You'll want to hear how far you came.</p>
 <div id="plist"></div>
 <div class="share"><button class="btn quiet" data-act="shareAll" data-to="phone">Save to phone</button><button class="btn quiet" data-act="shareAll" data-to="drive">Save to Drive</button><button class="btn" data-act="shareAll" data-to="tg">Share to Telegram</button></div>
 <div class="card tip"><h3>Your takes live on this phone</h3><p>Nobody else can hear them unless you share them. But they can be lost if you clear your browser data, delete this app from your home screen or switch phones. Save them to your phone or Drive every week.</p></div>
@@ -686,20 +686,21 @@ async function flushDrafts() {
   editDraft.dirty = false;
   await saveDrafts().catch(e => sorry(e, "Your note isn't saving. Copy it somewhere safe."));
 }
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 function renderJournal() {
-  jmode ||= new Date().getDay() === 6 && !todaysNote('sat') ? 'sat' : 'day';
+  jmode ||= new Date().getDay() === S.settings.checkDay && !todaysNote('sat') ? 'sat' : 'day';
   const f = focusNow(), day = jmode === 'day', { a, day: editing } = form(jmode);
   const ta = ([k, l]) => `<label class="lab${k === 'q5' ? ' hl' : ''}" for="j-${k}">${l}</label><textarea id="j-${k}" data-j="${k}">${esc(a[k] || '')}</textarea>`;
   $('v-journal').innerHTML = `
 <div class="top"><span class="brand">Practice journal</span><span class="small">Private to you</span></div>
 <h2>Journal</h2>
-<div class="focus">${f ? `This week's focus<b>${esc(f)}</b>` : "No focus yet. Set one on Today or in your Saturday check-in."}</div>
-<div class="seg"><button data-act="jmode" data-mode="day" class="${day ? 'on' : ''}" aria-pressed="${day}">Daily note</button><button data-act="jmode" data-mode="sat" class="${day ? '' : 'on'}" aria-pressed="${!day}">Saturday check-in</button></div>
+<div class="focus">${f ? `This week's focus<b>${esc(f)}</b>` : "No focus yet. Set one on Today or in your weekly check-in."}</div>
+<div class="seg"><button data-act="jmode" data-mode="day" class="${day ? 'on' : ''}" aria-pressed="${day}">Daily note</button><button data-act="jmode" data-mode="sat" class="${day ? '' : 'on'}" aria-pressed="${!day}">Weekly check-in</button></div>
 <div class="card">${day ? `<h3>${editing ? dayName(editing) + "'s note" : 'Today, 2 minutes'}</h3>${DAYQ.map(ta).join('')}<span class="lab">How my voice felt</span><div class="chips" style="margin:6px 0 0">${FEEL.map(x => `<button class="chip${a.felt === x ? ' on' : ''}" data-act="feel" data-v="${x}" aria-pressed="${a.felt === x}">${x}</button>`).join('')}</div>`
-    : `<h3>Saturday check-in, 10 to 15 minutes</h3><p class="small">Listen to one take from this week first.</p><button class="btn quiet s" data-act="go" data-tab="playlist" style="margin-top:8px">Open my playlist</button>${SATQ.map(ta).join('')}`}
+    : `<h3>Weekly check-in, 10 to 15 minutes</h3><div class="pickday"><label for="checkDay">My check-in day</label><select id="checkDay"><option value="">Any day</option>${DAYS.map((d, i) => `<option value="${i}"${S.settings.checkDay === i ? ' selected' : ''}>${d}</option>`).join('')}</select></div><p class="small">Listen to one take from this week first.</p><button class="btn quiet s" data-act="go" data-tab="playlist" style="margin-top:8px">Open my playlist</button>${SATQ.map(ta).join('')}`}
 <button class="btn wide" data-act="saveNote" style="margin-top:16px">${editing ? 'Update note' : 'Save note'}</button></div>
 <div class="day">Past notes</div>
-${S.notes.map(e => `<div class="je"><b>${dayName(e.day)}</b> <span class="tag t${e.type === 'day' ? 0 : 1}">${e.type === 'day' ? 'Daily note' : 'Saturday check-in'}</span>${(e.type === 'day' ? [...DAYQ, ['felt', 'How my voice felt']] : SATQ).filter(q => e.a[q[0]]).map(q => `<p><span class="small">${q[1]}</span>\n${esc(e.a[q[0]])}</p>`).join('')}</div>`).join('') || '<p class="note">Nothing yet. Your notes show up here, newest first.</p>'}`;
+${S.notes.map(e => `<div class="je"><b>${dayName(e.day)}</b> <span class="tag t${e.type === 'day' ? 0 : 1}">${e.type === 'day' ? 'Daily note' : 'Weekly check-in'}</span>${(e.type === 'day' ? [...DAYQ, ['felt', 'How my voice felt']] : SATQ).filter(q => e.a[q[0]]).map(q => `<p><span class="small">${q[1]}</span>\n${esc(e.a[q[0]])}</p>`).join('')}</div>`).join('') || '<p class="note">Nothing yet. Your notes show up here, newest first.</p>'}`;
 }
 async function doSaveNote() {
   const type = jmode, { a, day } = form(type), out = {};
@@ -858,7 +859,20 @@ const A = {
   playTake: d => playTake(d.id),
   rename(d) {
     const t = S.takes.find(x => x.id === d.id);
-    sheet(`<h3>Rename this take</h3><p class="small">${t.label}, ${dayName(t.day)} at ${clockTime(t.at)}</p>${nameField(t.name || '')}<div class="stack" style="margin-top:0"><button class="btn" data-act="doRename" data-id="${t.id}">Save name</button><button class="btn quiet" data-act="close">Cancel</button></div>`);
+    sheet(`<h3>Edit this take</h3><p class="small">${t.label}, ${dayName(t.day)} at ${clockTime(t.at)}</p>${nameField(t.name || '')}<div class="stack" style="margin-top:0"><button class="btn" data-act="doRename" data-id="${t.id}">Save name</button><button class="btn quiet" data-act="close">Cancel</button><button class="link away" data-act="remove" data-id="${t.id}">Remove this take</button></div>`);
+  },
+  remove(d) {
+    const t = S.takes.find(x => x.id === d.id);
+    sheet(`<h3>Remove this take?</h3><p>${t.name ? `<b>${esc(t.name)}</b><br>` : ''}${t.label}, ${dayName(t.day)} at ${clockTime(t.at)}</p><p class="small">This erases the recording from the app for good. Your streak and milestones stay. If you might want it later, save it to your phone or Drive first.</p>
+<div class="stack"><button class="btn" data-act="close">Keep it</button><button class="btn quiet" data-act="shareTake" data-id="${t.id}">Save a copy first</button><button class="btn quiet warn" data-act="doRemove" data-id="${t.id}">Remove take</button></div>`);
+  },
+  async doRemove(d, el) {
+    el.disabled = true;
+    try {
+      await removeTake(d.id);
+      if (now?.id === d.id) { stopTakes(); player.removeAttribute('src'); player.load(); URL.revokeObjectURL(now.url); now = null; }
+      closeSheet(); renderPlaylist(); toast('Take removed.');
+    } catch (e) { el.disabled = false; sorry(e, "That take didn't come off. Try again."); }
   },
   async doRename(d) {
     const name = $('takeName').value.trim();
@@ -941,6 +955,9 @@ document.addEventListener('change', e => {
     sess().takeName = t.value.trim(); saveSession().catch(() => {});
   } else if (t.id === 'seek') { pos = range().a + +t.value; paintPos(); if (resume) studioPlay(pos); resume = false; } else if (t.id === 'focusText') {     // also saved when they tap away without pressing Save
     if (t.value.trim()) saveFocus(t.value.trim()).catch(err => sorry(err, "That didn't save. Try again."));
+  } else if (t.id === 'checkDay') {
+    S.settings.checkDay = t.value === '' ? null : +t.value;
+    saveSettings().then(() => toast(t.value === '' ? 'Check in on any day you like.' : `Your check-in day is ${DAYS[t.value]}.`)).catch(e => sorry(e, "That didn't save. Try again."));
   } else if (t.dataset.scrub !== undefined) { player.currentTime = +t.value; delete t.dataset.drag; } else if (t.id === 'photo') { const f = t.files[0]; t.value = ''; if (f) takePhoto(f); } else if (t.id === 'file') {
     pickedFile = t.files[0]; t.value = '';
     if (!pickedFile || busy()) return;

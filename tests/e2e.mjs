@@ -237,6 +237,22 @@ try {
   await act('newVol').click(); await act('doNewVol').click(); await pg.waitForSelector('#v-playlist .chips');
   ok((await pg.textContent('#plist')).includes('No takes yet') && await pg.locator('#v-playlist .chips .chip').count() === 2, 'Vol 2 starts empty and Vol 1 stays');
 
+  // remove takes
+  await pg.click('#v-playlist .chips .chip >> nth=0'); await pg.waitForSelector('.take');
+  ok(!(await pg.textContent('#v-playlist')).includes("Don't delete"), 'the old "Don\'t delete" line is gone');
+  await act('playTake').click(); await pg.waitForSelector('[data-act=playTake][data-on=true]');
+  const t0 = await idb('takes'), a0 = (await idb('audio')).length, gone = await pg.getAttribute('.take >> nth=0', 'data-take');
+  await act('rename').click(); await shot('29-edit'); await act('remove').click(); await shot('30-remove'); await act('close').click();
+  ok((await idb('takes')).length === 3, 'Keep it keeps it');
+  const off = async () => { await act('rename').click(); await act('remove').click(); await act('doRemove').click(); await pg.waitForSelector('#sheet', { state: 'hidden' }); };
+  await off(); await toastGone(); await shot('31-removed');
+  const t1 = await idb('takes'), a1 = await idb('audio');
+  ok(JSON.stringify(t1) === JSON.stringify(t0.filter(t => t.id !== gone)) && a1.length === a0 - 1 && !a1.some(a => a.id === 'take-' + gone), 'removing a take while it plays erases just that one');
+  await off(); await off(); await pg.reload(); await nav('today');
+  const td = { streak: (await pg.textContent('.mirror')).includes('1 day streak'), badges: await pg.locator('.badges > div:not(.off)').count(), listen: await pg.locator('#v-today [data-act=listen]').count(), record: await pg.locator('#v-today [data-act=recordLabel]').count() };
+  await shot('32-redo'); ok(td.streak && td.badges === 1 && td.listen === 0 && td.record === 3, JSON.stringify(td) + ' streak and milestones stay, and today can be redone');
+  await nav('playlist'); await pg.click('#v-playlist .chips .chip >> nth=0'); ok((await pg.textContent('#plist')).includes('No takes yet'), 'still gone after closing the app');
+
   } else {
   // one short take to work with
   await nav('studio'); await pg.setInputFiles('#file', song); await pg.waitForSelector('.trk .lane span');
@@ -253,6 +269,14 @@ try {
   await pg.click('.seg [data-mode=sat]'); await pg.fill('#j-q5', 'Breathing before the bridge'); await shot('10-journal-sat'); await act('saveNote').click();
   await pg.waitForFunction(() => document.querySelectorAll('.je').length === 2);
   ok((await pg.textContent('.focus')).includes('Breathing before'), 'focus shows on Journal'); await toastGone(); await pg.click('.seg [data-mode=day]'); await shot('11-journal');
+
+  // check-in day: theirs to pick
+  await pg.click('.seg [data-mode=sat]'); ok(!(await pg.textContent('#v-journal')).includes('Saturday check-in') && await pg.inputValue('#checkDay') === '', 'the check-in is weekly, on any day');
+  const wd = await pg.evaluate(() => new Date().getDay()); await pg.selectOption('#checkDay', String((wd + 1) % 7)); await nav('today');
+  ok(!(await pg.textContent('#v-today')).includes('Weekly check-in'), 'no check-in reminder on other days');
+  await nav('journal'); await pg.selectOption('#checkDay', String(wd)); await toastGone(); await shot('28-weekly'); await pg.reload();
+  ok((await pg.textContent('#v-today')).includes('Weekly check-in'), 'Today shows the check-in on their day, and the day is remembered');
+  await nav('journal'); ok(await pg.inputValue('#j-worked').catch(() => null) !== null && (await pg.textContent('.je .t1')) === 'Weekly check-in', 'a check-in already done today is not asked for again');
 
   // focus lives on Today too
   await nav('today'); ok((await pg.textContent('#focusCard')).includes('Breathing before'), 'check-in focus shows on Today');
